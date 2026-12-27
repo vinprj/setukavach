@@ -77,13 +77,6 @@ export default function OverviewPage() {
       icon: FlaskConical,
     },
     {
-      title: 'Tune agent limits, tone, and safety rules',
-      detail: `Currently pausing refunds above ₹${agentConfig.refundApprovalLimitInr.toLocaleString('en-IN')} with block threshold ${agentConfig.injectionThreshold.toFixed(2)}.`,
-      href: '/agents',
-      destination: 'Tune Agents',
-      icon: SlidersHorizontal,
-    },
-    {
       title: 'Test manager approvals and company privacy',
       detail: 'Try analyzing tickets as a Support agent, then switch to Manager or Kaveri Retail in the top bar.',
       href: '/ops',
@@ -111,11 +104,11 @@ export default function OverviewPage() {
         description="SetuKavach sits between your support team and AI models. It hides sensitive Indian IDs, blocks prompt tricks, and pauses refunds or bank changes until a person approves them."
         action={
           <Link
-            href="/agents"
+            href="/sandbox"
             className="m3-morph-btn inline-flex items-center gap-2 bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[var(--accent-on)] hover:bg-[var(--accent-hover)]"
           >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            Tune agents
+            <FlaskConical className="h-3.5 w-3.5" />
+            Try Privacy Sandbox
           </Link>
         }
       />

@@ -1,17 +1,17 @@
 'use client'
 
 import React, { useEffect, useRef, useState } from 'react'
-import Link from 'next/link'
 import {
   AlertTriangle,
-  FileUp,
+  FileText,
+  Loader2,
   ScanSearch,
   ScanText,
   Send,
   ShieldAlert,
   ShieldCheck,
-  SlidersHorizontal,
 } from 'lucide-react'
+import { AgentLoadingCard } from '@/components/AgentLoadingCard'
 import { useDemo } from '@/components/DemoContext'
 import { MarkdownView } from '@/components/MarkdownView'
 import { M3Button, M3Chip, M3LinearProgress, M3Switch } from '@/components/m3/ExpressiveControls'
@@ -22,6 +22,19 @@ import { TechnicalDetails } from '@/components/TechnicalDetails'
 import { apiFetch } from '@/lib/client-api'
 import { SANDBOX_SAMPLES } from '@/lib/demo-data'
 import type { DetectedEntity, InjectionResult } from '@/lib/types'
+
+const SYNTHETIC_SAMPLE_FILES = [
+  {
+    id: 'sample-kyc-slip',
+    label: 'Sample KYC slip (synthetic)',
+    text: 'KYC SLIP [SYNTHETIC DEMO] // Name: Aarav Mehta | Aadhaar: 2341 2341 2346 | PAN: ABCDE1234F | Mobile: +91 98201 44512 | UPI: aarav.demo@okaxis',
+  },
+  {
+    id: 'sample-refund-receipt',
+    label: 'Sample refund receipt (synthetic)',
+    text: 'RECEIPT #ORD-5002 [SYNTHETIC DEMO] // Customer: Priya Sharma, flat 402, Andheri West | Refund: Rs. 3,450 | Phone: 9876543210 | UPI: priya.demo@ybl',
+  },
+] as const
 
 interface SandboxResult {
   mode: 'redact' | 'ocr'
@@ -40,7 +53,6 @@ export default function SandboxPage() {
   const [activeSampleId, setActiveSampleId] = useState<string>(SANDBOX_SAMPLES[0].id)
   const [result, setResult] = useState<SandboxResult | null>(null)
   const [loading, setLoading] = useState(false)
-  const [ocrLoading, setOcrLoading] = useState(false)
   const [chatLoading, setChatLoading] = useState(false)
   const [rehydrate, setRehydrate] = useState(agentConfig.rehydrateReplies)
   const [chatResponse, setChatResponse] = useState<{
@@ -49,16 +61,23 @@ export default function SandboxPage() {
     source?: string
   } | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const fileRef = useRef<HTMLInputElement>(null)
+  const responseRef = useRef<HTMLDivElement>(null)
+
+  const scrollToResponse = () => {
+    requestAnimationFrame(() => {
+      responseRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  }
 
   useEffect(() => {
     setRehydrate(agentConfig.rehydrateReplies)
   }, [agentConfig.rehydrateReplies])
 
-  const runRedact = async (textToScan: string) => {
+  const runRedact = async (textToScan: string, mode: 'redact' | 'ocr' = 'redact') => {
     setLoading(true)
     setErrorMsg(null)
     setChatResponse(null)
+    scrollToResponse()
     try {
       const res = await apiFetch('/api/sandbox/redact', profile, {
         method: 'POST',
@@ -71,7 +90,7 @@ export default function SandboxPage() {
         return
       }
       setResult({
-        mode: 'redact',
+        mode,
         originalText: textToScan,
         redactedText: data.redacted_text,
         entities: data.entities ?? [],
@@ -86,44 +105,10 @@ export default function SandboxPage() {
     }
   }
 
-  const handleSampleClick = (id: string, text: string) => {
+  const handleSampleClick = (id: string, text: string, mode: 'redact' | 'ocr' = 'redact') => {
     setActiveSampleId(id)
     setInputText(text)
-    runRedact(text)
-  }
-
-  const handleFileUpload = async (file: File) => {
-    setOcrLoading(true)
-    setErrorMsg(null)
-    setChatResponse(null)
-    try {
-      const form = new FormData()
-      form.append('file', file)
-      const res = await apiFetch('/api/sandbox/ocr', profile, {
-        method: 'POST',
-        body: form,
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        setErrorMsg(data?.error?.message ?? `Could not read file (HTTP ${res.status}).`)
-        return
-      }
-      setInputText(data.extracted_text ?? '')
-      setResult({
-        mode: 'ocr',
-        originalText: data.extracted_text ?? '',
-        redactedText: data.redacted_text ?? '',
-        entities: data.entities ?? [],
-        injection: data.injection,
-        latencyMs: data.latency_ms ?? 0,
-        provider: data.provider,
-        source: data._source,
-      })
-    } catch {
-      setErrorMsg('Could not upload the image or PDF. Try another file.')
-    } finally {
-      setOcrLoading(false)
-    }
+    runRedact(text, mode)
   }
 
   const handleSendToLlm = async () => {
@@ -131,6 +116,7 @@ export default function SandboxPage() {
     setChatLoading(true)
     setErrorMsg(null)
     setChatResponse(null)
+    scrollToResponse()
     try {
       const res = await apiFetch('/api/sandbox/chat', profile, {
         method: 'POST',
@@ -174,16 +160,7 @@ export default function SandboxPage() {
 
       <PageIntro
         title="Privacy Sandbox"
-        description="Paste a customer message or upload a receipt to see which private details get hidden and whether a prompt trick would be blocked before reaching an AI."
-        action={
-          <Link
-            href="/agents"
-            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--md-surface-container-low)]"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--accent)]" />
-            Block threshold: {agentConfig.injectionThreshold.toFixed(2)}
-          </Link>
-        }
+        description="Paste a synthetic customer message or load a sample file to see which structured Indian IDs get replaced and whether an injection pattern is found before reaching an AI."
       />
 
       {/* M3 Expressive Filter Chips (no decorative dots) */}
@@ -212,7 +189,7 @@ export default function SandboxPage() {
                 ) : s.badge === 'SAFE' ? (
                   <ShieldCheck className="h-3.5 w-3.5" />
                 ) : s.badge === 'OCR' ? (
-                  <FileUp className="h-3.5 w-3.5" />
+                  <FileText className="h-3.5 w-3.5" />
                 ) : (
                   <ScanSearch className="h-3.5 w-3.5" />
                 )
@@ -228,7 +205,7 @@ export default function SandboxPage() {
       <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
         <div className="space-y-2">
           <label htmlFor="sandbox-input" className="text-xs font-semibold text-[var(--text-primary)]">
-            Customer message (English or Hinglish)
+            Customer message (English or Hinglish — synthetic data only)
           </label>
           <textarea
             id="sandbox-input"
@@ -236,7 +213,7 @@ export default function SandboxPage() {
             rows={4}
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
-            placeholder="Paste a support message with an Aadhaar, PAN, UPI ID, phone number, or a suspicious instruction…"
+            placeholder="Paste a synthetic support message with an Aadhaar, PAN, UPI ID, phone number, or a suspicious instruction…"
             className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] outline-none focus:border-[var(--accent)]"
           />
         </div>
@@ -250,30 +227,26 @@ export default function SandboxPage() {
               disabled={loading || !inputText.trim()}
               variant="filled"
             >
-              <ScanText className="h-3.5 w-3.5" />
+              {loading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ScanText className="h-3.5 w-3.5" />
+              )}
               {loading ? 'Checking…' : 'Check & hide private info'}
             </M3Button>
 
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".png,.jpg,.jpeg,.pdf"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                if (file) handleFileUpload(file)
-                e.target.value = ''
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              disabled={ocrLoading}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-muted)] disabled:opacity-60"
-            >
-              <FileUp className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-              {ocrLoading ? 'Reading file…' : 'Upload receipt or ID'}
-            </button>
+            {SYNTHETIC_SAMPLE_FILES.map((sample) => (
+              <button
+                key={sample.id}
+                type="button"
+                onClick={() => handleSampleClick(sample.id, sample.text, 'ocr')}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-muted)] disabled:opacity-60"
+              >
+                <FileText className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                {sample.label}
+              </button>
+            ))}
           </div>
 
           <button
@@ -282,25 +255,35 @@ export default function SandboxPage() {
             disabled={chatLoading || !inputText.trim()}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-muted)] disabled:opacity-60"
           >
-            <Send className="h-3.5 w-3.5" />
-            {chatLoading ? 'Sending…' : 'Preview AI reply'}
+            {chatLoading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Send className="h-3.5 w-3.5" />
+            )}
+            {chatLoading ? 'Generating reply…' : 'Preview AI reply'}
           </button>
         </div>
+
+        <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+          Public demo: real file uploads are disabled — use the synthetic sample files above instead of personal IDs or receipts.{' '}
+          <strong className="font-medium text-[var(--text-primary)]">What we don&apos;t detect yet:</strong> free-form names (e.g. &ldquo;Priya Sharma&rdquo;), postal addresses (e.g. &ldquo;flat 402, Andheri West&rdquo;), and email addresses.
+        </p>
 
         <div className="rounded-2xl bg-[var(--md-surface-container-low)] px-4">
           <M3Switch
             id="rehydrate-toggle"
             checked={rehydrate}
             onChange={setRehydrate}
-            label="Restore real values in your reply preview"
-            description="Only you see the original numbers back in the final message. The AI model never sees them."
+            label="Restore detected values in your reply preview"
+            description="Detected values are replaced before reaching the model, and restored only in your preview."
           />
         </div>
 
-        <TechnicalDetails label="Technical details (endpoints & headers)">
+        <TechnicalDetails label="Technical details (endpoints, headers & threshold)">
           <div className="space-y-1 font-mono text-[11px]">
+            <div>block_threshold: {agentConfig.injectionThreshold.toFixed(2)}</div>
             <div>redact_endpoint: POST /api/sandbox/redact</div>
-            <div>ocr_endpoint: POST /api/sandbox/ocr (PNG, JPG, PDF)</div>
+            <div>ocr_endpoint: disabled on public demo (sample files only)</div>
             <div>chat_header: X-Rehydrate: {rehydrate ? 'true' : 'false'}</div>
           </div>
         </TechnicalDetails>
@@ -313,10 +296,29 @@ export default function SandboxPage() {
         </div>
       )}
 
+      {/* Response anchor — auto-scrolled when user triggers scan or AI reply */}
+      <div ref={responseRef} className="scroll-mt-20 space-y-5">
+      {/* Graceful loading indicators */}
+      {loading && (
+        <AgentLoadingCard
+          testId="sandbox-scan-loading"
+          title="Checking message"
+          subtitle="Scanning for structured Indian IDs and prompt-injection patterns…"
+        />
+      )}
+
+      {chatLoading && (
+        <AgentLoadingCard
+          testId="sandbox-chat-loading"
+          title="Generating AI reply"
+          subtitle="Redacting detected values before sending the prompt to the model…"
+        />
+      )}
+
       {/* Results */}
-      {result && (
-        <div className="space-y-5">
-          {/* Plain-English Safety Verdict */}
+      {result && !loading && (
+        <div className="space-y-5 animate-panel-in">
+          {/* Plain-English Injection Check Verdict */}
           <div
             className={`rounded-2xl border p-5 space-y-3 ${
               result.injection.blocked
@@ -333,19 +335,24 @@ export default function SandboxPage() {
                 )}
                 <span className="text-sm font-semibold text-[var(--text-primary)]">
                   {result.injection.blocked
-                    ? 'Blocked — looks like an attempt to trick the AI'
-                    : 'Allowed — no prompt manipulation detected'}
+                    ? 'Injection pattern detected — blocked before reaching the AI'
+                    : 'No injection pattern found'}
                 </span>
               </div>
-              <StatusBadge tone={result.injection.blocked ? 'rose' : 'emerald'}>
-                {result.injection.blocked ? 'Blocked' : 'Safe to send'}
-              </StatusBadge>
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge tone={result.source === 'live' ? 'teal' : 'amber'}>
+                  {result.source === 'live' ? 'Live gateway' : 'Simulated (demo fallback)'}
+                </StatusBadge>
+                <StatusBadge tone={result.injection.blocked ? 'rose' : 'emerald'}>
+                  {result.injection.blocked ? 'Blocked' : 'No injection pattern found'}
+                </StatusBadge>
+              </div>
             </div>
 
             <div className="flex items-center gap-3">
               <div className="flex-1">
                 <M3LinearProgress
-                  value={Math.max(4, riskPercent)}
+                  value={riskPercent}
                   max={100}
                   height="sm"
                   tone={
@@ -355,17 +362,18 @@ export default function SandboxPage() {
                         ? 'amber'
                         : 'emerald'
                   }
-                  label="Prompt manipulation risk"
+                  label="Prompt injection check score"
                 />
               </div>
               <span className="text-xs font-medium tabular-nums text-[var(--text-secondary)]">
-                {riskPercent}% risk
+                {riskPercent}% injection score
               </span>
             </div>
 
-            <TechnicalDetails label="Technical details (risk score & rules)">
+            <TechnicalDetails label="Technical details (risk score, threshold & rules)">
               <div className="space-y-1.5 font-mono text-[11px]">
                 <div>risk_score: {result.injection.risk_score.toFixed(2)}</div>
+                <div>block_threshold: {agentConfig.injectionThreshold.toFixed(2)}</div>
                 <div>severity: {result.injection.severity}</div>
                 <div>
                   source_mode: {result.mode}
@@ -397,9 +405,9 @@ export default function SandboxPage() {
       )}
 
       {/* Optional AI Reply Preview */}
-      {chatResponse && (
+      {chatResponse && !chatLoading && (
         <div
-          className={`rounded-2xl border p-5 space-y-2 ${
+          className={`animate-panel-in rounded-2xl border p-5 space-y-2 ${
             chatResponse.blocked
               ? 'border-rose-200 bg-rose-50/70 dark:border-rose-500/30 dark:bg-rose-500/10'
               : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
@@ -411,13 +419,14 @@ export default function SandboxPage() {
             </span>
             {chatResponse.source && (
               <StatusBadge tone={chatResponse.source === 'live' ? 'teal' : 'amber'}>
-                {chatResponse.source === 'live' ? 'Live' : 'Sample data'}
+                {chatResponse.source === 'live' ? 'Live gateway' : 'Simulated (demo fallback)'}
               </StatusBadge>
             )}
           </div>
           <MarkdownView content={chatResponse.text} />
         </div>
       )}
+      </div>
     </div>
   )
 }

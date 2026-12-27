@@ -1,10 +1,11 @@
 'use client'
 
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
   CheckCircle2,
   Info,
+  Loader2,
   Lock,
   Play,
   ShieldAlert,
@@ -14,6 +15,7 @@ import {
   ThumbsUp,
 } from 'lucide-react'
 import Link from 'next/link'
+import { AgentLoadingCard } from '@/components/AgentLoadingCard'
 import { useDemo } from '@/components/DemoContext'
 import { MarkdownView } from '@/components/MarkdownView'
 import { PageIntro } from '@/components/PageIntro'
@@ -42,6 +44,7 @@ export default function OpsConsolePage() {
   const [source, setSource] = useState<string>('live')
   const [loading, setLoading] = useState(true)
   const [triaging, setTriaging] = useState(false)
+  const responseRef = useRef<HTMLDivElement>(null)
   const [deciding, setDeciding] = useState(false)
   const [comment, setComment] = useState('')
   const [feedback, setFeedback] = useState<{ tone: 'emerald' | 'rose' | 'amber'; text: string } | null>(null)
@@ -97,6 +100,9 @@ export default function OpsConsolePage() {
     if (!selectedTicket) return
     setTriaging(true)
     setFeedback(null)
+    requestAnimationFrame(() => {
+      responseRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
     try {
       const res = await apiFetch('/api/runs', profile, {
         method: 'POST',
@@ -342,7 +348,11 @@ export default function OpsConsolePage() {
                     disabled={triaging}
                     className="m3-morph-btn inline-flex shrink-0 items-center gap-2 bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-on)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
                   >
-                    <Play className="h-3.5 w-3.5 fill-current" />
+                    {triaging ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                    )}
                     {triaging ? 'Analyzing…' : 'Analyze ticket'}
                   </button>
                 </div>
@@ -379,11 +389,22 @@ export default function OpsConsolePage() {
                 </TechnicalDetails>
               </div>
 
+              {/* Response anchor — auto-scrolled when agent starts analyzing */}
+              <div ref={responseRef} className="scroll-mt-20 space-y-4">
+              {/* Graceful loading indicator while agent analyzes ticket */}
+              {triaging && (
+                <AgentLoadingCard
+                  testId="ops-triage-loading"
+                  title="Agent is analyzing this ticket"
+                  subtitle="Checking privacy rules, looking up policies, and verifying whether manager approval is needed…"
+                />
+              )}
+
               {/* Manager Approval Pause Card */}
-              {activeRun?.status === 'interrupted' && activeRun.pending_action && (
+              {!triaging && activeRun?.status === 'interrupted' && activeRun.pending_action && (
                 <div
                   data-testid="hitl-approval-card"
-                  className="rounded-2xl border border-amber-300 bg-amber-50/70 p-5 sm:p-6 space-y-4 dark:border-amber-500/35 dark:bg-amber-500/[0.07]"
+                  className="animate-panel-in rounded-2xl border border-amber-300 bg-amber-50/70 p-5 sm:p-6 space-y-4 dark:border-amber-500/35 dark:bg-amber-500/[0.07]"
                 >
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
@@ -466,6 +487,7 @@ export default function OpsConsolePage() {
                   </TechnicalDetails>
                 </div>
               )}
+              </div>
 
               {/* Step-by-Step Timeline */}
               <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-4">

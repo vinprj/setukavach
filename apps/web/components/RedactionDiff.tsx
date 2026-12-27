@@ -91,8 +91,8 @@ export function RedactionDiff({
 
         {entities.length === 0 ? (
           <div className="px-4 py-5 text-sm text-[var(--text-secondary)]">
-            This message contains no Aadhaar, PAN, UPI, or phone numbers, so it can be forwarded as
-            written.
+            No Aadhaar, PAN, UPI, or phone numbers were matched. Free-form names, postal addresses,
+            and emails are not detected yet.
           </div>
         ) : (
           <ul className="divide-y divide-[var(--border-subtle)]">
