@@ -5,6 +5,7 @@ from typing import Any
 
 from app.db import get_store
 from app.gateway_client import get_gateway_client
+from app.tools.pii_proxy import scrub_text_for_handoff
 
 
 def _mask_phone(phone: str | None) -> str:
@@ -64,11 +65,21 @@ async def get_order(
     return await _scan_payload("get_order", order, tenant_id=tenant_id, request_id=request_id)
 
 
+def mask_ticket_view(ticket: dict[str, Any]) -> dict[str, Any]:
+    """Return a DPDP-safe masked ticket view (never exposes raw Indian PII)."""
+    safe = dict(ticket)
+    if safe.get("body"):
+        safe["body"] = scrub_text_for_handoff(str(safe["body"]))
+    if safe.get("subject"):
+        safe["subject"] = scrub_text_for_handoff(str(safe["subject"]))
+    return safe
+
+
 async def list_tickets(
     tenant_id: str, status: str | None = None, *, request_id: str | None = None
 ) -> dict[str, Any]:
-    """List tickets strictly scoped by tenant_id, scanned for indirect injection."""
-    tickets = get_store().list_tickets(tenant_id, status=status)
+    """List tickets strictly scoped by tenant_id with raw PII masked (P5)."""
+    tickets = [mask_ticket_view(t) for t in get_store().list_tickets(tenant_id, status=status)]
     return await _scan_payload(
         "list_tickets", {"tickets": tickets}, tenant_id=tenant_id, request_id=request_id
     )

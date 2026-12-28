@@ -7,6 +7,11 @@
 (ops_routes) {
 	encode gzip zstd
 
+	# Block internal-only vault resolution from public/edge traffic (P3)
+	handle /gw/v1/vault/resolve* {
+		respond "Forbidden" 403
+	}
+
 	handle_path /gw/* {
 		reverse_proxy dpdp-gateway:8001
 	}

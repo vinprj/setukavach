@@ -485,8 +485,14 @@ class GatewayClient:
         if self.inline_mock:
             return {t: _MOCK_VAULT.get((tenant_id, request_id, t)) for t in unique}
 
+        internal_secret = get_settings().internal_vault_secret
+        if not internal_secret:
+            raise GatewayError(
+                "INTERNAL_VAULT_SECRET is not configured for vault token resolution.",
+                status_code=503,
+            )
         headers = self._headers(tenant_id, request_id)
-        headers["X-Internal-Service-Key"] = get_settings().internal_vault_secret
+        headers["X-Internal-Service-Key"] = internal_secret
         try:
             resp = await self._get_client().post(
                 f"{self.base_url}/v1/vault/resolve",

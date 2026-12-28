@@ -27,7 +27,7 @@ from app.schemas import (
     ResumeRunRequest,
     RunResponse,
 )
-from app.tools.read import mask_customer_view
+from app.tools.read import mask_customer_view, mask_ticket_view
 
 
 class _MCPMountProxy:
@@ -165,7 +165,10 @@ def create_app() -> FastAPI:
         ctx: RequestContext = Depends(get_request_context),
     ) -> dict[str, Any]:
         resolved_tenant = resolve_tenant_id(ctx, tenant_id)
-        tickets = get_store().list_tickets(resolved_tenant, status=status)
+        tickets = [
+            mask_ticket_view(t)
+            for t in get_store().list_tickets(resolved_tenant, status=status)
+        ]
         return {"tickets": tickets}
 
     @app.get("/v1/tickets/{ticket_id}")
@@ -182,7 +185,7 @@ def create_app() -> FastAPI:
         order = store.get_order(resolved_tenant, ticket["order_id"])
         customer = store.get_customer(resolved_tenant, ticket["customer_id"])
         return {
-            "ticket": ticket,
+            "ticket": mask_ticket_view(ticket),
             "order": order,
             "customer": mask_customer_view(customer) if customer else None,
         }

@@ -69,11 +69,8 @@ class Settings:
     auto_refund_limit_inr: float = field(
         default_factory=lambda: float(os.getenv("AUTO_REFUND_LIMIT_INR", "500"))
     )
-    internal_vault_secret: str = field(
-        default_factory=lambda: (
-            os.getenv("INTERNAL_VAULT_SECRET", "").strip()
-            or "setukavach-dev-internal-vault-secret"
-        )
+    internal_vault_secret: str | None = field(
+        default_factory=lambda: os.getenv("INTERNAL_VAULT_SECRET", "").strip() or None
     )
     max_tool_context_chars: int = 12000
 

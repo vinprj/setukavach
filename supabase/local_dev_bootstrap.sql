@@ -70,6 +70,11 @@ CREATE TABLE IF NOT EXISTS public.refunds (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- P6: Prevent duplicate active refunds for the same order while allowing retries on rejected rows.
+CREATE UNIQUE INDEX IF NOT EXISTS refunds_active_order_uidx
+  ON public.refunds (tenant_id, order_id)
+  WHERE status IN ('approved', 'pending', 'processing');
+
 CREATE TABLE IF NOT EXISTS public.policy_chunks (
   id text PRIMARY KEY,
   tenant_id text NOT NULL REFERENCES public.orgs(id) ON DELETE CASCADE,

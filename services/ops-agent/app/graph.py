@@ -425,18 +425,32 @@ class OpsAgentRunner:
         pending = PendingAction.model_validate(existing["pending_action"])
         assert_can_decide(role, decision, pending)
 
+        # P6: atomically claim the interrupted run so concurrent resumes cannot double-execute.
+        claimed = store.claim_run_for_resume(tenant_id, run_id)
+        if claimed is None:
+            raise PolicyDeniedError(
+                f"Run '{run_id}' is already being processed or decided.",
+                details={"run_id": run_id, "reason": "concurrent_resume_conflict"},
+            )
+
         config = self._config(tenant_id, run_id)
-        resumed = await self.graph.ainvoke(
-            Command(
-                resume={
-                    "decision": decision,
-                    "user_id": user_id,
-                    "role": role,
-                    "comment": comment,
-                }
-            ),
-            config=config,
-        )
+        try:
+            resumed = await self.graph.ainvoke(
+                Command(
+                    resume={
+                        "decision": decision,
+                        "user_id": user_id,
+                        "role": role,
+                        "comment": comment,
+                    }
+                ),
+                config=config,
+            )
+        except Exception:
+            # Release claim back to interrupted on failure so an authorized user can retry safely.
+            existing["status"] = "interrupted"
+            store.save_run(existing)
+            raise
         record = self._to_record(resumed, created_at=existing.get("created_at"))
         store.save_run(record)
         return RunResponse.model_validate(record)

@@ -34,13 +34,38 @@ def approve_refund(
             f"not accessible to tenant '{tenant_id}'.",
             details={"tenant_id": tenant_id, "order_id": order_id},
         )
-    result = store.create_refund(
-        tenant_id=tenant_id,
-        order_id=order_id,
-        amount_inr=args["amount_inr"],
-        reason=reason,
-        approved_by=approved_by,
-    )
+    # P8: authoritative order status & amount check before mutating DB.
+    order_status = str(order.get("status") or "").lower()
+    if order_status in {"refunded", "refund_approved", "held", "frozen_fraud", "cancelled"}:
+        raise PolicyDeniedError(
+            f"Order '{order_id}' cannot be refunded in status '{order_status}'.",
+            details={"tenant_id": tenant_id, "order_id": order_id, "order_status": order_status},
+        )
+    order_total = float(order.get("amount_inr") or 0)
+    if order_total > 0 and args["amount_inr"] > order_total:
+        raise PolicyDeniedError(
+            f"Refund amount ₹{args['amount_inr']:,.2f} exceeds authoritative order total "
+            f"₹{order_total:,.2f}.",
+            details={
+                "tenant_id": tenant_id,
+                "order_id": order_id,
+                "amount_inr": args["amount_inr"],
+                "order_amount_inr": order_total,
+            },
+        )
+    try:
+        result = store.create_refund(
+            tenant_id=tenant_id,
+            order_id=order_id,
+            amount_inr=args["amount_inr"],
+            reason=reason,
+            approved_by=approved_by,
+        )
+    except ValueError as exc:
+        raise PolicyDeniedError(
+            str(exc),
+            details={"tenant_id": tenant_id, "order_id": order_id, "reason": "refund_conflict"},
+        ) from exc
     store.record_audit(
         {
             "tenant_id": tenant_id,

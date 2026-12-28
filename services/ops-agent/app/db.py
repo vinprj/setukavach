@@ -522,6 +522,8 @@ class OpsStore(Protocol):
         approved_by: str,
     ) -> dict[str, Any]: ...
     def save_run(self, run_record: dict[str, Any]) -> dict[str, Any]: ...
+
+    def claim_run_for_resume(self, tenant_id: str, run_id: str) -> dict[str, Any] | None: ...
     def get_run(self, tenant_id: str, run_id: str) -> dict[str, Any] | None: ...
     def list_runs(self, tenant_id: str) -> list[dict[str, Any]]: ...
     def record_audit(self, event: dict[str, Any]) -> None: ...
@@ -647,11 +649,35 @@ class MemoryDemoStore:
             )
             if order is None:
                 raise KeyError(f"Order '{order_id}' not found for tenant '{tenant_id}'.")
+            if order.get("status") in {"refunded", "refund_approved", "held", "frozen_fraud"}:
+                raise ValueError(
+                    f"Order '{order_id}' cannot be refunded in status '{order.get('status')}'."
+                )
+            existing_active = next(
+                (
+                    r
+                    for r in self._data["refunds"]
+                    if r["tenant_id"] == tenant_id
+                    and r["order_id"] == order_id
+                    and r.get("status") in {"approved", "pending", "processing"}
+                ),
+                None,
+            )
+            if existing_active is not None:
+                raise ValueError(
+                    f"An active refund already exists for order '{order_id}'."
+                )
+            rounded = round(float(amount_inr), 2)
+            order_total = float(order.get("amount_inr") or 0)
+            if order_total > 0 and rounded > order_total:
+                raise ValueError(
+                    f"Refund amount ₹{rounded:,.2f} exceeds order total ₹{order_total:,.2f}."
+                )
             refund = {
                 "id": f"ref_{uuid.uuid4().hex[:10]}",
                 "tenant_id": tenant_id,
                 "order_id": order_id,
-                "amount_inr": round(float(amount_inr), 2),
+                "amount_inr": rounded,
                 "status": "approved",
                 "reason": reason,
                 "approved_by": approved_by,
@@ -745,6 +771,16 @@ class MemoryDemoStore:
         with self._lock:
             self._data["runs"][run_record["run_id"]] = copy.deepcopy(run_record)
             return copy.deepcopy(run_record)
+
+    def claim_run_for_resume(self, tenant_id: str, run_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            rec = self._data["runs"].get(run_id)
+            if rec is None or rec.get("tenant_id") != tenant_id:
+                return None
+            if rec.get("status") != "interrupted" or not rec.get("pending_action"):
+                return None
+            rec["status"] = "running"
+            return copy.deepcopy(rec)
 
     def get_run(self, tenant_id: str, run_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -989,11 +1025,24 @@ class PostgresStore:
         with self._connect() as conn, conn.cursor() as cur:
             self._set_tenant(cur, tenant_id, user_role="approver")
             cur.execute(
-                "SELECT id FROM orders WHERE tenant_id = %s AND id = %s",
+                "SELECT id, status, amount_inr FROM orders WHERE tenant_id = %s AND id = %s",
                 (tenant_id, order_id),
             )
-            if not cur.fetchone():
+            order_row = cur.fetchone()
+            if not order_row:
                 raise KeyError(f"Order '{order_id}' not found for tenant '{tenant_id}'.")
+            order_status = str(order_row.get("status") or "").lower()
+            if order_status in {"refunded", "refund_approved", "held", "frozen_fraud"}:
+                raise ValueError(
+                    f"Order '{order_id}' cannot be refunded in status '{order_status}'."
+                )
+            if order_row.get("amount_inr") is not None:
+                order_total = float(order_row["amount_inr"])
+                if order_total > 0 and rounded_amount > order_total:
+                    raise ValueError(
+                        f"Refund amount ₹{rounded_amount:,.2f} exceeds "
+                        f"order total ₹{order_total:,.2f}."
+                    )
             cur.execute(
                 "INSERT INTO refunds "
                 "(id, tenant_id, order_id, amount_inr, status, reason, risk_tier, "
@@ -1123,6 +1172,26 @@ class PostgresStore:
             )
             conn.commit()
             return copy.deepcopy(run_record)
+
+    def claim_run_for_resume(self, tenant_id: str, run_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn, conn.cursor() as cur:
+            self._set_tenant(cur, tenant_id, user_role="approver")
+            cur.execute(
+                "UPDATE agent_runs SET status = 'running', updated_at = now() "
+                "WHERE tenant_id = %s AND id = %s AND status = 'interrupted' "
+                "RETURNING *",
+                (tenant_id, run_id),
+            )
+            row = cur.fetchone()
+            conn.commit()
+            if not row:
+                return None
+            out = self._serialize_row(dict(row)) or {}
+            out["run_id"] = out.pop("id")
+            out["created_by"] = out.get("created_by") or "demo-user"
+            out["draft_reply"] = out.get("draft_reply") or ""
+            out["redacted_context"] = out.get("redacted_context") or ""
+            return self._hydrate_decision_from_trace(out)
 
     @staticmethod
     def _hydrate_decision_from_trace(out: dict[str, Any]) -> dict[str, Any]:

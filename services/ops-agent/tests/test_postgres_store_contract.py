@@ -19,8 +19,12 @@ class _FakeCursor:
 
     def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> None:
         self.executed.append((sql, params))
-        if "SELECT id FROM orders" in sql or "RETURNING id" in sql:
-            self._last_result = {"id": "00000000-0000-0000-0000-000000000101"}
+        if "FROM orders WHERE" in sql or "RETURNING id" in sql:
+            self._last_result = {
+                "id": "00000000-0000-0000-0000-000000000101",
+                "status": "double_charged",
+                "amount_inr": 4850.0,
+            }
         elif "SELECT upi_id FROM customers" in sql:
             self._last_result = {"upi_id": "old@okaxis"}
         elif "INSERT INTO refunds" in sql and params is not None:

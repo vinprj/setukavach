@@ -128,7 +128,7 @@ class Settings:
             os.getenv("LLM_PROVIDER"), sarvam_key, openrouter_key, local_base_url
         )
         default_allow_custom = dpdp_env in {"dev", "test"}
-        default_store_redacted = dpdp_env == "dev"
+        default_store_redacted = False
         vault_key = resolve_vault_key(os.getenv("VAULT_MASTER_KEY"), dpdp_env)
         return cls(
             dpdp_env=dpdp_env,
@@ -169,14 +169,7 @@ class Settings:
             audit_database_url=os.getenv("AUDIT_DATABASE_URL", "").strip() or None,
             ner_provider=os.getenv("NER_PROVIDER", "none").strip().lower(),
             ner_spacy_model=os.getenv("NER_SPACY_MODEL", "en_core_web_sm").strip(),
-            internal_vault_secret=(
-                os.getenv("INTERNAL_VAULT_SECRET", "").strip()
-                or (
-                    "setukavach-dev-internal-vault-secret"
-                    if dpdp_env in {"dev", "test"}
-                    else None
-                )
-            ),
+            internal_vault_secret=os.getenv("INTERNAL_VAULT_SECRET", "").strip() or None,
             ocr_max_file_bytes=int(os.getenv("OCR_MAX_FILE_BYTES", str(10 * 1024 * 1024))),
             ocr_poll_interval_seconds=float(os.getenv("OCR_POLL_INTERVAL_SECONDS", "2.0")),
             ocr_max_poll_attempts=int(os.getenv("OCR_MAX_POLL_ATTEMPTS", "60")),
