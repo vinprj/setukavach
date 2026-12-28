@@ -105,7 +105,7 @@ export async function POST(req: NextRequest) {
             messages,
           }),
         },
-        wantStream ? 120000 : 60000
+        120000
       )
 
       if (wantStream && res.ok && res.body) {
@@ -147,7 +147,20 @@ export async function POST(req: NextRequest) {
       }
     } catch (err) {
       if (connProvider && connProvider !== 'mock') {
+        const isTimeout =
+          err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')
         console.error('[api/sandbox/chat] custom connection error:', err)
+        if (isTimeout) {
+          return NextResponse.json(
+            {
+              error: {
+                type: 'provider_timeout',
+                message: `Timed out after 120s waiting for ${connProvider} (${connModel || connBaseUrl || 'endpoint'}). The model may still be loading or slow under parallel load.`,
+              },
+            },
+            { status: 504 }
+          )
+        }
         return NextResponse.json(
           {
             error: {
