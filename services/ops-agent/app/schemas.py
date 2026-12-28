@@ -7,11 +7,22 @@ from pydantic import BaseModel, Field
 UserRole = Literal["agent", "approver"]
 RiskTier = Literal["low", "medium", "high"]
 RunStatus = Literal["running", "interrupted", "completed", "blocked", "rejected", "error"]
+AgentName = Literal[
+    "intake_guard",
+    "supervisor",
+    "payments",
+    "risk_fraud",
+    "dpdp_compliance",
+    "policy_gate",
+    "executor",
+]
+AutonomyDecision = Literal["auto_resolved", "needs_signoff", "blocked", "read_only"]
 WriteToolName = Literal[
     "approve_refund",
     "update_bank_upi",
     "flag_fraud",
     "process_erasure_request",
+    "reconcile_order_status",
 ]
 Decision = Literal["approve", "reject"]
 
@@ -41,12 +52,22 @@ class PendingAction(BaseModel):
     rationale: str = ""
 
 
+class AgentHandoff(BaseModel):
+    from_agent: AgentName
+    to_agent: AgentName
+    reason: str
+    masked_summary: str = ""
+    ts: str
+
+
 class TraceEvent(BaseModel):
     step: str
     ts: str
     status: Literal["ok", "blocked", "interrupted", "denied", "skipped", "error"] = "ok"
     summary: str
     data: dict[str, Any] = Field(default_factory=dict)
+    agent: str | None = None
+    handoff_to: str | None = None
 
 
 class ScanResult(BaseModel):
@@ -103,6 +124,9 @@ class RunResponse(BaseModel):
     decided_by: str | None = None
     decision: Decision | None = None
     decision_comment: str | None = None
+    active_agent: str = "supervisor"
+    autonomy_decision: AutonomyDecision | None = None
+    handoffs: list[AgentHandoff] = Field(default_factory=list)
 
 
 class ChatPrepareRequest(BaseModel):

@@ -63,6 +63,18 @@ class Settings:
     )
     default_tenant_id: str = DEFAULT_ORG_A_ID
     refund_high_risk_threshold_inr: float = 2000.0
+    tiered_autonomy_enabled: bool = field(
+        default_factory=lambda: _parse_bool(os.getenv("TIERED_AUTONOMY_ENABLED"), default=True)
+    )
+    auto_refund_limit_inr: float = field(
+        default_factory=lambda: float(os.getenv("AUTO_REFUND_LIMIT_INR", "500"))
+    )
+    internal_vault_secret: str = field(
+        default_factory=lambda: (
+            os.getenv("INTERNAL_VAULT_SECRET", "").strip()
+            or "setukavach-dev-internal-vault-secret"
+        )
+    )
     max_tool_context_chars: int = 12000
 
 

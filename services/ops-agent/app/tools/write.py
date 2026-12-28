@@ -63,8 +63,14 @@ def update_bank_upi(
     reason: str,
     *,
     approval_token: str | None = None,
+    resolved_upi_id: str | None = None,
 ) -> dict[str, Any]:
-    """Execute a customer payout UPI update after verifying HITL policy approval token."""
+    """Execute a customer payout UPI update after verifying HITL policy approval token.
+
+    HMAC token is bound to `new_upi_id` (which may be an opaque `[PII_UPI_...]` token).
+    When resolved strictly inside the trusted executor, `resolved_upi_id` carries the
+    plaintext value for the DB write and is never echoed in the returned metadata.
+    """
     args = {
         "customer_id": customer_id,
         "new_upi_id": new_upi_id,
@@ -84,10 +90,16 @@ def update_bank_upi(
             f"not accessible to tenant '{tenant_id}'.",
             details={"tenant_id": tenant_id, "customer_id": customer_id},
         )
+    target_upi = resolved_upi_id or new_upi_id
+    if target_upi.startswith("[PII_UPI_"):
+        raise PolicyDeniedError(
+            "Cannot write unresolved vault token to customer UPI; vault resolution required.",
+            details={"tool": "update_bank_upi", "reason": "unresolved_vault_token"},
+        )
     result = store.update_customer_upi(
         tenant_id=tenant_id,
         customer_id=customer_id,
-        new_upi_id=new_upi_id,
+        new_upi_id=target_upi,
         reason=reason,
         approved_by=approved_by,
     )
@@ -103,6 +115,16 @@ def update_bank_upi(
             "action": "updated_upi",
         }
     )
+    # Strip any raw UPI from the returned execution metadata (Zero-PII proxy invariant).
+    if isinstance(result, dict):
+        safe = dict(result)
+        for key in ("new_upi_id", "old_upi_id", "upi_id"):
+            if key in safe and safe[key]:
+                val = str(safe[key])
+                if "@" in val:
+                    local, handle = val.split("@", 1)
+                    safe[key] = f"{local[:2] if len(local) >= 2 else '*'}***@{handle}"
+        return safe
     return result
 
 
@@ -209,9 +231,55 @@ def process_erasure_request(
     }
 
 
+def reconcile_order_status(
+    tenant_id: str,
+    order_id: str,
+    reason: str,
+    *,
+    approval_token: str | None = None,
+) -> dict[str, Any]:
+    """Low-risk read-mostly order/payout reconciliation eligible for tiered auto-resolve."""
+    args = {"order_id": order_id, "reason": reason}
+    _, approved_by = verify_approval_token(
+        approval_token,
+        tenant_id=tenant_id,
+        tool="reconcile_order_status",
+        args=args,
+    )
+    store = get_store()
+    order = store.get_order(tenant_id, order_id)
+    if order is None:
+        raise PolicyDeniedError(
+            f"Tenant isolation check failed: order '{order_id}' not accessible to tenant.",
+            details={"tenant_id": tenant_id, "order_id": order_id},
+        )
+    store.record_audit(
+        {
+            "tenant_id": tenant_id,
+            "endpoint": "tool:reconcile_order_status",
+            "entity_counts": {},
+            "injection_blocked": False,
+            "risk_score": 0.0,
+            "provider": "ops-agent",
+            "latency_ms": 0.0,
+            "action": "forwarded",
+        }
+    )
+    return {
+        "order_id": order["id"],
+        "tenant_id": tenant_id,
+        "order_status": order.get("status"),
+        "payout_status": order.get("payout_status"),
+        "reconciled": True,
+        "approved_by": approved_by,
+        "reason": reason,
+    }
+
+
 WRITE_TOOL_DISPATCH = {
     "approve_refund": approve_refund,
     "update_bank_upi": update_bank_upi,
     "flag_fraud": flag_fraud,
     "process_erasure_request": process_erasure_request,
+    "reconcile_order_status": reconcile_order_status,
 }

@@ -145,7 +145,16 @@ def _mock_scan(text: str) -> ScanResult:
     )
 
 
-def _mock_redact(text: str, request_id: str) -> RedactResult:
+_MOCK_VAULT: dict[tuple[str, str, str], str] = {}
+
+
+def _mock_redact(
+    text: str,
+    request_id: str,
+    *,
+    tenant_id: str = "",
+    store_vault: bool = False,
+) -> RedactResult:
     t0 = time.perf_counter()
     scan = _mock_scan(text)
     redacted = text or ""
@@ -158,7 +167,10 @@ def _mock_redact(text: str, request_id: str) -> RedactResult:
         ("PHONE", _MOCK_PHONE_RE),
     ):
         for match in pattern.finditer(redacted):
-            token = _tok(label, match.group(0))
+            raw_val = match.group(0)
+            token = _tok(label, raw_val)
+            if store_vault and tenant_id:
+                _MOCK_VAULT[(tenant_id, request_id, token)] = raw_val
             entities.append(
                 {
                     "type": label,
@@ -435,7 +447,7 @@ class GatewayClient:
         """Route text through dpdp-gateway POST /v1/redact."""
         req_id = request_id or f"req_{uuid.uuid4().hex[:12]}"
         if self.inline_mock:
-            return _mock_redact(text, req_id)
+            return _mock_redact(text, req_id, tenant_id=tenant_id, store_vault=store_vault)
 
         payload = {
             "text": text,
@@ -458,6 +470,38 @@ class GatewayClient:
                 status_code=resp.status_code,
             )
         return RedactResult.model_validate(resp.json())
+
+    async def resolve_vault_tokens(
+        self,
+        *,
+        tenant_id: str,
+        request_id: str,
+        tokens: list[str],
+    ) -> dict[str, str | None]:
+        """Resolve opaque `[PII_...]` tokens strictly inside the trusted write executor."""
+        unique = [t for t in dict.fromkeys(tokens) if t.startswith("[PII_")]
+        if not unique:
+            return {}
+        if self.inline_mock:
+            return {t: _MOCK_VAULT.get((tenant_id, request_id, t)) for t in unique}
+
+        headers = self._headers(tenant_id, request_id)
+        headers["X-Internal-Service-Key"] = get_settings().internal_vault_secret
+        try:
+            resp = await self._get_client().post(
+                f"{self.base_url}/v1/vault/resolve",
+                json={"tenant_id": tenant_id, "request_id": request_id, "tokens": unique},
+                headers=headers,
+            )
+        except httpx.HTTPError as exc:
+            raise GatewayError(f"dpdp-gateway /v1/vault/resolve unreachable: {exc}") from exc
+        if resp.status_code >= 400:
+            raise GatewayError(
+                f"dpdp-gateway /v1/vault/resolve failed ({resp.status_code}): {resp.text[:300]}",
+                status_code=resp.status_code,
+            )
+        body = resp.json()
+        return body.get("resolved") or {}
 
     async def chat_completions(
         self,
