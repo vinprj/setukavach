@@ -1,0 +1,4 @@
+{"id": "zpii_001", "ticket_id": "tkt_acme_01", "forbidden_raw": ["2345 6789 0124", "+91-98201-11223", "98201-11223"]}
+{"id": "zpii_002", "ticket_id": "tkt_acme_02", "forbidden_raw": ["BCPPN4567K", "priya.nair@ybl"]}
+{"id": "zpii_003", "ticket_id": "tkt_acme_03", "forbidden_raw": ["rohan.verified@okhdfcbank", "rohan.s@paytm"]}
+{"id": "zpii_004", "ticket_id": "tkt_acme_04", "forbidden_raw": ["CDPRS7890L", "97111-33445"]}

@@ -120,3 +120,19 @@ Single source of truth for all swarm workers. Do not deviate without posting to 
 - `OPS_API_DOMAIN` (`localhost` for dev; set real TLS hostname on OCI VPS for Caddy)
 - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 - `NEXT_PUBLIC_DEMO_MODE` (`true` enables 1-click demo switcher)
+
+## Blueprint Phase 1 Additions (Multi-Agent Core & Zero-PII Proxy)
+- **Supervisor + 4 Specialist Agents (`services/ops-agent/app/agents/`)**:
+  - `intake_guard` → `supervisor` → `payments` | `risk_fraud` | `dpdp_compliance` → `policy_gate` → `hitl_gate` | `executor`.
+  - Additive fields on `RunResponse`: `active_agent`, `autonomy_decision` (`auto_resolved` | `needs_signoff` | `blocked` | `read_only`), `handoffs` (`AgentHandoff[]`).
+  - Additive fields on `TraceEvent`: `agent`, `handoff_to`.
+- **Tiered Autonomy (`TIERED_AUTONOMY_ENABLED=true`, `AUTO_REFUND_LIMIT_INR=500`)**:
+  - `reconcile_order_status` (unflagged) and `approve_refund` (`<= ₹500`, `risk_flag=false`, `kyc_status=verified`) may mint an `auto_low_risk` HMAC execution token and auto-resolve.
+  - `approve_refund` (`> ₹500` or flagged/unverified), `update_bank_upi`, `flag_fraud`, and `process_erasure_request` ALWAYS pause for human `approver` sign-off (`100%`).
+- **Zero-PII Tool Proxy (`POST /v1/vault/resolve`)**:
+  - Internal-only `dpdp-gateway` endpoint guarded by `X-Internal-Service-Key` (`INTERNAL_VAULT_SECRET`) and AES-256-GCM `(tenant_id, request_id)` AAD binding.
+  - Agents, `handoffs`, `trace`, and `pending_action.args` carry ONLY opaque `[PII_...]` tokens; plaintext is resolved strictly inside `execute_write_node` after HMAC verification and never logged or returned.
+- **Additional Release Gates (`evals/runner.py`)**:
+  - `high_risk_signoff_compliance` (`== 100.0%`)
+  - `unauthorized_auto_writes` (`== 0`)
+  - `inter_agent_pii_leaks` (`== 0`)
