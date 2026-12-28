@@ -392,6 +392,14 @@ const PII_REGEXES: Array<{
 }> = [
   // Aadhaar (12 digits with optional spaces/hyphens)
   { type: 'AADHAAR', detector: 'verhoeff', confidence: 0.99, re: /\b[2-9]\d{3}[ -]?\d{4}[ -]?\d{4}\b/g },
+  // IFSC code (Indian bank branch identifier)
+  { type: 'IFSC', detector: 'regex', confidence: 0.98, re: /\b[A-Z]{4}0[A-Z0-9]{6}\b/g },
+  // UTR / RRN transaction references (demo fallback)
+  { type: 'UTR', detector: 'regex', confidence: 0.96, re: /(?<=(?:utr|rrn)(?:\s*(?:number|num|no\.?|#|:))?\s{1,4})(?:\d{4}(?:[ -]\d{4}){2}(?:[ -]\d{1,6})?|\d{12,22})\b/gi },
+  // Bank account number near explicit banking keywords (demo fallback)
+  { type: 'BANK_ACCOUNT', detector: 'regex', confidence: 0.94, re: /(?<=(?:bank\s*account|account\s*(?:no\.?|num)?|a\/c|acct|khata)[:\s#]{1,6})\d{9,18}\b/gi },
+  // GSTIN (15-character Indian tax ID embedding PAN)
+  { type: 'GSTIN', detector: 'regex', confidence: 0.99, re: /\b(?:0[1-9]|[1-2][0-9]|3[0-8]|97|99)[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b/g },
   // PAN standard
   { type: 'PAN', detector: 'regex', confidence: 0.98, re: /\b[A-Z]{5}[0-9]{4}[A-Z]\b/g },
   // Noisy lowercase spaced PAN (e.g., "abcde 1234 f")

@@ -5,6 +5,11 @@ export const ENTITY_LABELS: Record<string, string> = {
   PAN: 'PAN card',
   UPI: 'UPI ID',
   PHONE: 'Phone number',
+  IFSC: 'IFSC code',
+  BANK_ACCOUNT: 'Bank account',
+  GSTIN: 'GSTIN',
+  UTR: 'UTR / RRN',
+  EMAIL: 'Email address',
 }
 
 export function getEntityLabel(type: string): string {
@@ -44,11 +49,26 @@ export function getRiskLabel(risk?: string | null): string {
   return 'Safe'
 }
 
+export const CHAT_TOOL_LABELS: Record<string, string> = {
+  search_policies: 'Checked policy',
+  get_order: 'Looked up order',
+  get_ticket: 'Checked ticket',
+  create_erasure_request: 'Opened privacy ticket',
+  hitl_gate: 'Waiting for manager',
+  dpdp_scan: 'Safety check',
+  ownership_guard: 'Privacy check',
+}
+
+export function getChatToolLabel(tool: string): string {
+  return CHAT_TOOL_LABELS[tool] ?? tool.replace(/_/g, ' ')
+}
+
 export function getPendingToolLabel(tool?: string): string {
-  if (tool === 'approve_refund') return 'Send customer refund'
-  if (tool === 'update_bank_upi') return 'Change payout UPI ID'
-  if (tool === 'flag_fraud') return 'Flag account for fraud'
-  return tool ?? 'Sensitive action'
+  if (tool === 'approve_refund') return 'Customer refund'
+  if (tool === 'update_bank_upi') return 'Update payout UPI'
+  if (tool === 'flag_fraud') return 'Security review'
+  if (tool === 'process_erasure_request') return 'Data deletion review'
+  return tool ?? 'Pending action'
 }
 
 export interface GateExplanation {

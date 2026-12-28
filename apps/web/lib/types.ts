@@ -17,7 +17,16 @@ export interface DemoProfile {
   isIsolationTenant: boolean
 }
 
-export type EntityType = 'AADHAAR' | 'PAN' | 'UPI' | 'PHONE'
+export type EntityType =
+  | 'AADHAAR'
+  | 'PAN'
+  | 'UPI'
+  | 'PHONE'
+  | 'IFSC'
+  | 'BANK_ACCOUNT'
+  | 'GSTIN'
+  | 'UTR'
+  | 'EMAIL'
 export type DetectorType = 'verhoeff' | 'regex' | 'hinglish' | 'ocr'
 export type Severity = 'none' | 'low' | 'medium' | 'high'
 
@@ -70,6 +79,9 @@ export interface AuditEvent {
   provider: string
   latency_ms: number
   action: 'redacted' | 'blocked' | 'forwarded' | string
+  redacted_prompt?: string | null
+  redacted_response?: string | null
+  matched_rules?: string[]
 }
 
 export interface AuditResponse {

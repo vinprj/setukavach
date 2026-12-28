@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { RefreshCw, Search, ShieldCheck } from 'lucide-react'
+import { ChevronDown, ChevronRight, Download, RefreshCw, Search, ShieldCheck } from 'lucide-react'
 import { useDemo } from '@/components/DemoContext'
 import { M3Chip } from '@/components/m3/ExpressiveControls'
 import { PageIntro } from '@/components/PageIntro'
@@ -20,6 +20,7 @@ export default function AuditPage() {
   const [blockedOnly, setBlockedOnly] = useState(false)
   const [query, setQuery] = useState('')
   const [showTechCols, setShowTechCols] = useState(false)
+  const [expandedId, setExpandedId] = useState<string | null>(null)
 
   const loadAudit = useCallback(async () => {
     setLoading(true)
@@ -50,7 +51,9 @@ export default function AuditPage() {
           ev.request_id.toLowerCase().includes(q) ||
           ev.endpoint.toLowerCase().includes(q) ||
           ev.provider.toLowerCase().includes(q) ||
-          getActionLabel(ev.action).toLowerCase().includes(q)
+          getActionLabel(ev.action).toLowerCase().includes(q) ||
+          (ev.redacted_prompt ?? '').toLowerCase().includes(q) ||
+          (ev.matched_rules ?? []).some((rule) => rule.toLowerCase().includes(q))
         )
       }
       return true
@@ -66,6 +69,72 @@ export default function AuditPage() {
     ? (events.reduce((s, e) => s + e.latency_ms, 0) / events.length).toFixed(1)
     : '0.0'
 
+  const triggerDownload = (content: string, filename: string, mime: string) => {
+    const blob = new Blob([content], { type: mime })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+
+  const handleExportJson = () => {
+    const payload = {
+      tenant: profile.tenantName,
+      tenant_id: profile.tenantId,
+      exported_at: new Date().toISOString(),
+      count: filtered.length,
+      events: filtered,
+    }
+    triggerDownload(
+      JSON.stringify(payload, null, 2),
+      `setukavach-audit-${profile.tenantSlug}.json`,
+      'application/json'
+    )
+  }
+
+  const handleExportCsv = () => {
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+    const headers = [
+      'ts',
+      'request_id',
+      'endpoint',
+      'action',
+      'injection_blocked',
+      'risk_score',
+      'provider',
+      'latency_ms',
+      'entity_counts',
+      'matched_rules',
+      'redacted_prompt',
+    ]
+    const rows = filtered.map((ev) =>
+      [
+        ev.ts,
+        ev.request_id,
+        ev.endpoint,
+        ev.action,
+        ev.injection_blocked,
+        ev.risk_score,
+        ev.provider,
+        ev.latency_ms,
+        JSON.stringify(ev.entity_counts ?? {}),
+        (ev.matched_rules ?? []).join('|'),
+        ev.redacted_prompt ?? '',
+      ]
+        .map(esc)
+        .join(',')
+    )
+    triggerDownload(
+      [headers.join(','), ...rows].join('\n'),
+      `setukavach-audit-${profile.tenantSlug}.csv`,
+      'text/csv;charset=utf-8'
+    )
+  }
+
   return (
     <div className="space-y-6 animate-enter">
       <SourceBanner source={source} />
@@ -74,15 +143,35 @@ export default function AuditPage() {
         title="Activity Log"
         description={`A privacy-safe record of every message checked for ${profile.tenantName}. Switch companies in the top bar to see each company’s own history.`}
         action={
-          <button
-            type="button"
-            onClick={loadAudit}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-muted)]"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={filtered.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-muted)] disabled:opacity-45"
+            >
+              <Download className="h-3.5 w-3.5" />
+              CSV
+            </button>
+            <button
+              type="button"
+              onClick={handleExportJson}
+              disabled={filtered.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-muted)] disabled:opacity-45"
+            >
+              <Download className="h-3.5 w-3.5" />
+              JSON
+            </button>
+            <button
+              type="button"
+              onClick={loadAudit}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-muted)]"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+          </div>
         }
       />
 
@@ -90,9 +179,13 @@ export default function AuditPage() {
       <div className="flex items-start gap-2.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-3 text-xs leading-relaxed text-[var(--accent-ink)]">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
         <span>
-          <strong>Zero raw PII stored.</strong> This log only saves counts (for example, “1 Aadhaar
-          hidden”), timing, and whether a message was allowed or blocked — never actual customer
-          numbers.
+          <strong>Zero detected PII stored.</strong> This log saves entity counts, timing, and
+          actions — never raw Aadhaar, PAN, UPI, or phone numbers. In dev mode (or when{' '}
+          <code className="font-mono text-[11px]">AUDIT_STORE_REDACTED_PROMPTS=true</code>), click
+          any row to inspect its <strong>redacted-only</strong> prompt preview.{' '}
+          Personal emails can be scrubbed with{' '}
+          <code className="font-mono text-[11px]">REDACT_PERSONAL_EMAILS=true</code>. Free-form
+          names and postal addresses are not scrubbed yet.
         </span>
       </div>
 
@@ -169,6 +262,7 @@ export default function AuditPage() {
           <table className="w-full text-left text-xs">
             <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-muted)]/60 text-xs font-medium text-[var(--text-secondary)]">
               <tr>
+                <th className="w-8 px-3 py-3" aria-label="Expand prompt preview" />
                 <th className="px-4 py-3">Time</th>
                 <th className="px-4 py-3">Result</th>
                 <th className="px-4 py-3">Details hidden</th>
@@ -187,7 +281,7 @@ export default function AuditPage() {
               {loading ? (
                 <tr>
                   <td
-                    colSpan={showTechCols ? 8 : 4}
+                    colSpan={showTechCols ? 9 : 5}
                     className="px-4 py-10 text-center text-[var(--text-secondary)]"
                   >
                     Loading activity log…
@@ -196,7 +290,7 @@ export default function AuditPage() {
               ) : filtered.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={showTechCols ? 8 : 4}
+                    colSpan={showTechCols ? 9 : 5}
                     className="px-4 py-10 text-center text-[var(--text-secondary)]"
                   >
                     No matching entries for {profile.tenantName}.
@@ -205,57 +299,129 @@ export default function AuditPage() {
               ) : (
                 filtered.map((ev) => {
                   const counts = Object.entries(ev.entity_counts ?? {}).filter(([, n]) => (n ?? 0) > 0)
+                  const isExpanded = expandedId === ev.id
+                  const rules = ev.matched_rules ?? []
                   return (
-                    <tr key={ev.id} className="hover:bg-[var(--bg-muted)]/40">
-                      <td className="whitespace-nowrap px-4 py-3 tabular-nums text-[var(--text-secondary)]">
-                        {new Date(ev.ts).toLocaleTimeString()}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <StatusBadge tone={actionTone(ev.action)}>
-                          {getActionLabel(ev.action)}
-                        </StatusBadge>
-                      </td>
-                      <td className="px-4 py-3">
-                        {counts.length === 0 ? (
-                          <span className="text-[var(--text-secondary)]">None</span>
-                        ) : (
-                          <div className="flex flex-wrap gap-1.5">
-                            {counts.map(([k, v]) => (
-                              <StatusBadge key={k} tone={entityTone(k)}>
-                                {v} {getEntityLabel(k)}
-                              </StatusBadge>
-                            ))}
-                          </div>
+                    <React.Fragment key={ev.id}>
+                      <tr
+                        onClick={() => setExpandedId(isExpanded ? null : ev.id)}
+                        className="cursor-pointer transition-colors hover:bg-[var(--bg-muted)]/40"
+                      >
+                        <td className="px-3 py-3 text-[var(--text-secondary)]">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setExpandedId(isExpanded ? null : ev.id)
+                            }}
+                            aria-expanded={isExpanded}
+                            aria-label={isExpanded ? 'Hide redacted prompt' : 'Show redacted prompt'}
+                            className="rounded p-0.5 hover:bg-[var(--bg-muted)]"
+                          >
+                            {isExpanded ? (
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 tabular-nums text-[var(--text-secondary)]">
+                          {new Date(ev.ts).toLocaleTimeString()}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3">
+                          <StatusBadge tone={actionTone(ev.action)}>
+                            {getActionLabel(ev.action)}
+                          </StatusBadge>
+                        </td>
+                        <td className="px-4 py-3">
+                          {counts.length === 0 ? (
+                            <span className="text-[var(--text-secondary)]">None</span>
+                          ) : (
+                            <div className="flex flex-wrap gap-1.5">
+                              {counts.map(([k, v]) => (
+                                <StatusBadge key={k} tone={entityTone(k)}>
+                                  {v} {getEntityLabel(k)}
+                                </StatusBadge>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 tabular-nums text-[var(--text-secondary)]">
+                          {ev.latency_ms.toFixed(1)} ms
+                        </td>
+                        {showTechCols && (
+                          <>
+                            <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px]">
+                              {ev.request_id}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px]">
+                              {ev.endpoint}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] tabular-nums">
+                              <span
+                                className={
+                                  ev.injection_blocked
+                                    ? 'font-semibold text-rose-600 dark:text-rose-400'
+                                    : ''
+                                }
+                              >
+                                {ev.risk_score.toFixed(2)}
+                              </span>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px]">
+                              {ev.provider}
+                            </td>
+                          </>
                         )}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 tabular-nums text-[var(--text-secondary)]">
-                        {ev.latency_ms.toFixed(1)} ms
-                      </td>
-                      {showTechCols && (
-                        <>
-                          <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px]">
-                            {ev.request_id}
+                      </tr>
+                      {isExpanded && (
+                        <tr className="bg-[var(--bg-muted)]/35">
+                          <td colSpan={showTechCols ? 9 : 5} className="px-6 py-4">
+                            <div className="space-y-3">
+                              <div className="space-y-1.5">
+                                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                                  Redacted prompt preview (tokenized before reaching any AI model)
+                                </div>
+                                {ev.redacted_prompt ? (
+                                  <pre className="whitespace-pre-wrap break-words rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 font-mono text-[11px] leading-relaxed text-[var(--text-primary)]">
+                                    {ev.redacted_prompt}
+                                  </pre>
+                                ) : (
+                                  <p className="text-xs italic text-[var(--text-secondary)]">
+                                    No prompt preview stored for this entry (metadata-only mode —
+                                    set <code className="font-mono text-[11px]">AUDIT_STORE_REDACTED_PROMPTS=true</code>{' '}
+                                    on <code className="font-mono text-[11px]">dpdp-gateway</code> to
+                                    capture redacted previews).
+                                  </p>
+                                )}
+                              </div>
+                              {ev.redacted_response && (
+                                <div className="space-y-1.5">
+                                  <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                                    AI reply (tokenized, pre-rehydration)
+                                  </div>
+                                  <pre className="whitespace-pre-wrap break-words rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 font-mono text-[11px] leading-relaxed text-[var(--text-primary)]">
+                                    {ev.redacted_response}
+                                  </pre>
+                                </div>
+                              )}
+                              {rules.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                                    Triggered rules:
+                                  </span>
+                                  {rules.map((rule) => (
+                                    <StatusBadge key={rule} tone="rose">
+                                      <span className="font-mono text-[10px]">{rule}</span>
+                                    </StatusBadge>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px]">
-                            {ev.endpoint}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] tabular-nums">
-                            <span
-                              className={
-                                ev.injection_blocked
-                                  ? 'font-semibold text-rose-600 dark:text-rose-400'
-                                  : ''
-                              }
-                            >
-                              {ev.risk_score.toFixed(2)}
-                            </span>
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px]">
-                            {ev.provider}
-                          </td>
-                        </>
+                        </tr>
                       )}
-                    </tr>
+                    </React.Fragment>
                   )
                 })
               )}
@@ -267,7 +433,8 @@ export default function AuditPage() {
       <TechnicalDetails label="Technical details (tenant scoping)">
         <div className="font-mono text-[11px]">
           tenant_id: {profile.tenantId} · fields logged: entity_counts, risk_score,
-          injection_blocked, provider, latency_ms, action
+          injection_blocked, provider, latency_ms, action, matched_rules, redacted_prompt,
+          redacted_response (opt-in)
         </div>
       </TechnicalDetails>
     </div>

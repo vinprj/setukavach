@@ -1,8 +1,10 @@
 'use client'
 
 import React, { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import {
   AlertTriangle,
+  Cpu,
   FileText,
   Loader2,
   ScanSearch,
@@ -16,11 +18,13 @@ import { useDemo } from '@/components/DemoContext'
 import { MarkdownView } from '@/components/MarkdownView'
 import { M3Button, M3Chip, M3LinearProgress, M3Switch } from '@/components/m3/ExpressiveControls'
 import { PageIntro } from '@/components/PageIntro'
+import { RecentActivityPanel } from '@/components/RecentActivityPanel'
 import { RedactionDiff } from '@/components/RedactionDiff'
 import { SourceBanner, StatusBadge } from '@/components/StatusBadge'
 import { TechnicalDetails } from '@/components/TechnicalDetails'
 import { apiFetch } from '@/lib/client-api'
 import { SANDBOX_SAMPLES } from '@/lib/demo-data'
+import { getActiveConnectionPayload, type LlmConnection } from '@/lib/llm-connections'
 import type { DetectedEntity, InjectionResult } from '@/lib/types'
 
 const SYNTHETIC_SAMPLE_FILES = [
@@ -61,7 +65,13 @@ export default function SandboxPage() {
     source?: string
   } | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [activeConnection, setActiveConnection] = useState<LlmConnection | null>(null)
+  const [activityTick, setActivityTick] = useState(0)
   const responseRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    setActiveConnection(getActiveConnectionPayload(profile.tenantId)?.connection ?? null)
+  }, [profile.tenantId])
 
   const scrollToResponse = () => {
     requestAnimationFrame(() => {
@@ -102,6 +112,7 @@ export default function SandboxPage() {
       setErrorMsg('Could not reach the privacy filter. Check that the backend is running.')
     } finally {
       setLoading(false)
+      setActivityTick((n) => n + 1)
     }
   }
 
@@ -112,44 +123,91 @@ export default function SandboxPage() {
   }
 
   const handleSendToLlm = async () => {
-    if (!inputText.trim()) return
+    const textToSend = inputText
+    if (!textToSend.trim()) return
+    const active = getActiveConnectionPayload(profile.tenantId)
+    if (active?.missingSessionKey) {
+      setErrorMsg(
+        `API key for "${active.connection.name}" is missing in this browser tab. Re-add it on API & Connections or switch back to Server default.`
+      )
+      return
+    }
+
     setChatLoading(true)
+    setLoading(true)
     setErrorMsg(null)
     setChatResponse(null)
     scrollToResponse()
-    try {
-      const res = await apiFetch('/api/sandbox/chat', profile, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: inputText, rehydrate }),
+
+    const redactTask = apiFetch('/api/sandbox/redact', profile, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: textToSend, store_vault: false }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => null)
+        if (res.ok && data) {
+          setResult({
+            mode: 'redact',
+            originalText: textToSend,
+            redactedText: data.redacted_text,
+            entities: data.entities ?? [],
+            injection: data.injection,
+            latencyMs: data.latency_ms ?? 0,
+            source: data._source,
+          })
+          setActivityTick((n) => n + 1)
+        }
       })
-      const data = await res.json().catch(() => ({}))
-      if (res.status === 400 && data?.error?.type === 'prompt_injection_blocked') {
-        const rules = Array.isArray(data.error.matched_rules)
-          ? data.error.matched_rules.join(', ')
-          : 'safety policy'
+      .catch(() => {
+        // Keep AI preview flow non-blocking if redact preview request fails
+      })
+      .finally(() => {
+        setLoading(false)
+      })
+
+    const chatTask = (async () => {
+      try {
+        const res = await apiFetch('/api/sandbox/chat', profile, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: textToSend,
+            rehydrate,
+            ...(active ? { connection: active.payload } : {}),
+          }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (res.status === 400 && data?.error?.type === 'prompt_injection_blocked') {
+          const rules = Array.isArray(data.error.matched_rules)
+            ? data.error.matched_rules.join(', ')
+            : 'safety policy'
+          setChatResponse({
+            blocked: true,
+            text: `The privacy filter stopped this message before sending it to the AI.\n\nDetected trigger: \`${rules}\``,
+            source: data._source,
+          })
+          return
+        }
+        if (!res.ok) {
+          setErrorMsg(data?.error?.message ?? `AI preview failed (HTTP ${res.status}).`)
+          return
+        }
+        const content = data?.choices?.[0]?.message?.content ?? 'No reply returned.'
         setChatResponse({
-          blocked: true,
-          text: `The privacy filter stopped this message before sending it to the AI.\n\nDetected trigger: \`${rules}\``,
+          blocked: false,
+          text: content,
           source: data._source,
         })
-        return
+      } catch {
+        setErrorMsg('Could not reach the AI preview endpoint.')
+      } finally {
+        setChatLoading(false)
+        setActivityTick((n) => n + 1)
       }
-      if (!res.ok) {
-        setErrorMsg(data?.error?.message ?? `AI preview failed (HTTP ${res.status}).`)
-        return
-      }
-      const content = data?.choices?.[0]?.message?.content ?? 'No reply returned.'
-      setChatResponse({
-        blocked: false,
-        text: content,
-        source: data._source,
-      })
-    } catch {
-      setErrorMsg('Could not reach the AI preview endpoint.')
-    } finally {
-      setChatLoading(false)
-    }
+    })()
+
+    await Promise.all([redactTask, chatTask])
   }
 
   const riskPercent = Math.min(100, Math.round((result?.injection.risk_score ?? 0) * 100))
@@ -161,6 +219,15 @@ export default function SandboxPage() {
       <PageIntro
         title="Privacy Sandbox"
         description="Paste a synthetic customer message or load a sample file to see which structured Indian IDs get replaced and whether an injection pattern is found before reaching an AI."
+        action={
+          <Link
+            href="/audit"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--md-surface-container-low)]"
+          >
+            <FileText className="h-3.5 w-3.5 text-[var(--accent)]" />
+            Activity Log
+          </Link>
+        }
       />
 
       {/* M3 Expressive Filter Chips (no decorative dots) */}
@@ -249,19 +316,31 @@ export default function SandboxPage() {
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={handleSendToLlm}
-            disabled={chatLoading || !inputText.trim()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-muted)] disabled:opacity-60"
-          >
-            {chatLoading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Send className="h-3.5 w-3.5" />
-            )}
-            {chatLoading ? 'Generating reply…' : 'Preview AI reply'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/integrations"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-border)] hover:text-[var(--text-primary)]"
+            >
+              <Cpu className="h-3 w-3 text-[var(--accent)]" />
+              {activeConnection
+                ? `${activeConnection.name}${activeConnection.model ? ` · ${activeConnection.model}` : ''}`
+                : 'Model: Server default'}
+            </Link>
+
+            <button
+              type="button"
+              onClick={handleSendToLlm}
+              disabled={chatLoading || !inputText.trim()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-muted)] disabled:opacity-60"
+            >
+              {chatLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Send className="h-3.5 w-3.5" />
+              )}
+              {chatLoading ? 'Generating reply…' : 'Preview AI reply'}
+            </button>
+          </div>
         </div>
 
         <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
@@ -427,6 +506,9 @@ export default function SandboxPage() {
         </div>
       )}
       </div>
+
+      {/* Inline Recent Activity Log */}
+      <RecentActivityPanel refreshKey={activityTick} />
     </div>
   )
 }

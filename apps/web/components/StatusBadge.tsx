@@ -63,7 +63,12 @@ export function actionTone(action?: string): BadgeTone {
 
 export function entityTone(type: string): BadgeTone {
   if (type === 'AADHAAR') return 'rose'
+  if (type === 'GSTIN') return 'amber'
   if (type === 'PAN') return 'amber'
+  if (type === 'IFSC') return 'indigo'
+  if (type === 'UTR') return 'sky'
+  if (type === 'EMAIL') return 'teal'
+  if (type === 'BANK_ACCOUNT') return 'amber'
   if (type === 'UPI') return 'indigo'
   if (type === 'PHONE') return 'sky'
   return 'zinc'

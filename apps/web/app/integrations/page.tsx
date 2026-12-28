@@ -14,10 +14,12 @@ import {
   X,
 } from 'lucide-react'
 import { useDemo } from '@/components/DemoContext'
+import { ModelConnectionsSection } from '@/components/ModelConnectionsSection'
 import { M3SegmentedGroup } from '@/components/m3/ExpressiveControls'
 import { PageIntro } from '@/components/PageIntro'
 import { HealthIcon, StatusBadge } from '@/components/StatusBadge'
 import { TechnicalDetails } from '@/components/TechnicalDetails'
+import type { LlmConnection } from '@/lib/llm-connections'
 import { getHealthSummary } from '@/lib/plain-language'
 import {
   generateDemoKey,
@@ -34,6 +36,7 @@ export default function IntegrationsPage() {
   const [keyScope, setKeyScope] = useState<ApiKeyRecord['scope']>('gateway')
   const [newlyCreated, setNewlyCreated] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [activeConnection, setActiveConnection] = useState<LlmConnection | null>(null)
 
   useEffect(() => {
     setKeys(loadApiKeys())
@@ -87,11 +90,21 @@ export default function IntegrationsPage() {
     }
   }
 
-  const curlSnippet = `curl -X POST http://127.0.0.1:8011/v1/chat/completions \\
-  -H "Content-Type: application/json" \\
-  -H "X-Tenant-Id: ${profile.tenantId}" \\
-  -H "X-Rehydrate: ${agentConfig.rehydrateReplies ? 'true' : 'false'}" \\
-  -d '{"model":"${agentConfig.model}","messages":[{"role":"user","content":"My phone is +91 98201 44512"}]}'`
+  const activeModelName = activeConnection?.model || agentConfig.model || 'sarvam-105b'
+  const curlLines = [
+    `curl -X POST http://127.0.0.1:8011/v1/chat/completions \\`,
+    `  -H "Content-Type: application/json" \\`,
+    `  -H "X-Tenant-Id: ${profile.tenantId}" \\`,
+    `  -H "X-Rehydrate: ${agentConfig.rehydrateReplies ? 'true' : 'false'}" \\`,
+    ...(activeConnection
+      ? [
+          `  -H "X-Provider: ${activeConnection.provider}" \\`,
+          `  -H "X-LLM-Base-Url: ${activeConnection.baseUrl}" \\`,
+        ]
+      : []),
+    `  -d '{"model":"${activeModelName}","messages":[{"role":"user","content":"My phone is +91 98201 44512"}]}'`,
+  ]
+  const curlSnippet = curlLines.join('\n')
 
   return (
     <div className="space-y-8 animate-enter">
@@ -257,6 +270,9 @@ export default function IntegrationsPage() {
           </div>
         </div>
       </section>
+
+      {/* Local & BYOK Model Connections */}
+      <ModelConnectionsSection onActiveChange={setActiveConnection} />
 
       {/* API Keys Table */}
       <section className="overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
