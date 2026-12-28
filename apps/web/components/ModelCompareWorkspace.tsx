@@ -6,13 +6,13 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
-  Columns3,
   Loader2,
   Play,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react'
+import { CompareModelPicker, type CompareTarget } from '@/components/CompareModelPicker'
 import { useDemo } from '@/components/DemoContext'
 import { MarkdownView } from '@/components/MarkdownView'
 import { M3Button, M3Switch } from '@/components/m3/ExpressiveControls'
@@ -20,22 +20,13 @@ import { StatusBadge } from '@/components/StatusBadge'
 import { DEFAULT_CHAT_SYSTEM_PROMPT } from '@/lib/chat-protocol'
 import { apiFetch } from '@/lib/client-api'
 import {
-  loadSessionApiKey,
   loadLlmConnections,
+  loadSessionApiKey,
+  saveLlmConnections,
   type LlmConnection,
-  type LlmConnectionPayload,
 } from '@/lib/llm-connections'
 import { getEntityLabel } from '@/lib/plain-language'
 import type { DetectedEntity } from '@/lib/types'
-
-interface CompareTarget {
-  id: string
-  label: string
-  model: string
-  provider: string
-  connection?: LlmConnectionPayload
-  missingKey?: boolean
-}
 
 interface CompareResult {
   targetId: string
@@ -80,6 +71,8 @@ function buildTargetsFromConnections(connections: LlmConnection[]): CompareTarge
     {
       id: 'server_default',
       label: 'Server default (gateway)',
+      groupKey: 'server_default',
+      groupSubtitle: 'dpdp-gateway',
       model: 'gateway-default',
       provider: 'default',
     },
@@ -99,6 +92,8 @@ function buildTargetsFromConnections(connections: LlmConnection[]): CompareTarge
       targets.push({
         id: conn.id,
         label: conn.name,
+        groupKey: conn.id,
+        groupSubtitle: conn.baseUrl || conn.provider,
         model: conn.model || conn.provider,
         provider: conn.provider,
         missingKey,
@@ -112,10 +107,12 @@ function buildTargetsFromConnections(connections: LlmConnection[]): CompareTarge
       continue
     }
 
-    for (const model of models.slice(0, 6)) {
+    for (const model of models) {
       targets.push({
         id: `${conn.id}::${model}`,
         label: conn.name,
+        groupKey: conn.id,
+        groupSubtitle: conn.baseUrl || conn.provider,
         model,
         provider: conn.provider,
         missingKey,
@@ -172,6 +169,7 @@ export function ModelCompareWorkspace() {
     }
     setRefreshing(true)
     try {
+      let discoveredCount = 0
       const updated = await Promise.all(
         connections.map(async (conn) => {
           if (conn.provider !== 'local' || !conn.baseUrl) return conn
@@ -187,7 +185,13 @@ export function ModelCompareWorkspace() {
             })
             const data = await res.json().catch(() => null)
             if (res.ok && data?.ok && Array.isArray(data.models) && data.models.length > 0) {
-              return { ...conn, lastModels: data.models as string[], lastTestOk: true }
+              discoveredCount += data.models.filter((m: string) => !/embed/i.test(m)).length
+              return {
+                ...conn,
+                lastModels: data.models as string[],
+                lastTestedAt: new Date().toISOString(),
+                lastTestOk: true,
+              }
             }
           } catch {
             // Keep existing connection metadata
@@ -195,25 +199,25 @@ export function ModelCompareWorkspace() {
           return conn
         })
       )
+      // Persist discovered model lists without overwriting other tenants' connections.
+      const byId = new Map(updated.map((c) => [c.id, c]))
+      const mergedAll = loadLlmConnections().map((c) => byId.get(c.id) ?? c)
+      saveLlmConnections(mergedAll)
       setConnections(updated)
       const built = buildTargetsFromConnections(updated)
-      setSelectedIds(built.slice(0, Math.min(3, built.length)).map((t) => t.id))
-      showToast('Refreshed available models', 'success')
+      setSelectedIds((prev) => {
+        const valid = prev.filter((id) => built.some((t) => t.id === id))
+        return valid.length > 0 ? valid : built.slice(0, Math.min(3, built.length)).map((t) => t.id)
+      })
+      showToast(
+        discoveredCount > 0
+          ? `Found ${discoveredCount} chat model${discoveredCount === 1 ? '' : 's'} (saved)`
+          : 'Refreshed available models',
+        'success'
+      )
     } finally {
       setRefreshing(false)
     }
-  }
-
-  const toggleTarget = (id: string) => {
-    setSelectedIds((prev) => {
-      if (prev.includes(id)) {
-        return prev.length > 1 ? prev.filter((x) => x !== id) : prev
-      }
-      if (prev.length >= 3) {
-        return [...prev.slice(1), id]
-      }
-      return [...prev, id]
-    })
   }
 
   const handleRunCompare = async () => {
@@ -360,29 +364,12 @@ export function ModelCompareWorkspace() {
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {targets.map((t) => {
-            const active = selectedIds.includes(t.id)
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => toggleTarget(t.id)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-                  active
-                    ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
-                }`}
-              >
-                <Columns3 className="h-3 w-3" />
-                <span>{t.model}</span>
-                {t.provider !== 'default' && (
-                  <span className="opacity-70">· {t.label}</span>
-                )}
-              </button>
-            )
-          })}
-        </div>
+        <CompareModelPicker
+          targets={targets}
+          selectedIds={selectedIds}
+          maxSlots={3}
+          onChange={setSelectedIds}
+        />
 
         <div className="flex flex-wrap gap-2">
           {COMPARE_PRESETS.map((preset) => (
