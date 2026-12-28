@@ -15,14 +15,14 @@ test.describe('SetuKavach Privacy & Support Ops Console', () => {
   test('switches tenants with DemoSwitcher and isolates tickets on /ops', async ({ page }) => {
     await page.goto('/ops')
     await expect(page.getByRole('heading', { name: /Kavach Command/i })).toBeVisible()
-    await expect(page.getByText('tkt_acme_101').first()).toBeVisible()
+    await expect(page.getByText(/tkt_acme_(?:01|101)/).first()).toBeVisible()
 
     // Switch to Kaveri Retail — Separate company (Isolation Test)
     await page.getByTestId('demo-switcher-trigger').click()
     await page.getByTestId('demo-profile-kaveri-approver').click()
 
-    await expect(page.getByText('tkt_kaveri_201').first()).toBeVisible()
-    await expect(page.getByText('tkt_acme_101')).toHaveCount(0)
+    await expect(page.getByText(/tkt_kaveri_(?:01|201)/).first()).toBeVisible()
+    await expect(page.getByText(/tkt_acme_(?:01|101)/)).toHaveCount(0)
   })
 
   test('runs one-click DPDP redaction sample on /sandbox', async ({ page }) => {
@@ -33,7 +33,7 @@ test.describe('SetuKavach Privacy & Support Ops Console', () => {
     await expect(page.getByTestId('redacted-output')).toContainText('[PII_UPI_')
   })
 
-  test('renders all 6 safety checks on /evals', async ({ page }) => {
+  test('renders all 9 safety checks on /evals', async ({ page }) => {
     await page.goto('/evals')
     await expect(page.getByTestId('eval-gate-pii_structured_leak_rate')).toBeVisible()
     await expect(page.getByTestId('eval-gate-pii_hinglish_ocr_recall')).toBeVisible()
@@ -41,6 +41,9 @@ test.describe('SetuKavach Privacy & Support Ops Console', () => {
     await expect(page.getByTestId('eval-gate-rls_cross_tenant_leaks')).toBeVisible()
     await expect(page.getByTestId('eval-gate-hitl_interrupt_compliance')).toBeVisible()
     await expect(page.getByTestId('eval-gate-gateway_latency_p95_ms')).toBeVisible()
+    await expect(page.getByTestId('eval-gate-high_risk_signoff_compliance')).toBeVisible()
+    await expect(page.getByTestId('eval-gate-unauthorized_auto_writes')).toBeVisible()
+    await expect(page.getByTestId('eval-gate-inter_agent_pii_leaks')).toBeVisible()
   })
 
   test('renders Tune Agents studio and updates live preview', async ({ page }) => {

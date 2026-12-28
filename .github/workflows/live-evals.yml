@@ -1,0 +1,110 @@
+name: Live Evals (Manual / Nightly)
+
+on:
+  workflow_dispatch:
+    inputs:
+      llm_provider:
+        description: "LLM provider for live gateway (mock | local | openrouter | sarvam)"
+        required: false
+        default: "mock"
+      llm_base_url:
+        description: "Optional OpenAI-compatible base URL (for self-hosted/local runner)"
+        required: false
+        default: ""
+  schedule:
+    # Weekly Sunday 03:00 UTC (kept separate from fast PR CI mock gates)
+    - cron: "0 3 * * 0"
+
+permissions:
+  contents: read
+
+jobs:
+  live-evals:
+    name: Live Evals (Postgres 16 + Redis 7 + Gateway + Ops Agent)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: setukavach
+          POSTGRES_PASSWORD: setukavach_ci_password
+          POSTGRES_DB: setukavach
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U setukavach -d setukavach"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up uv & Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Bootstrap local Postgres schema & seed
+        env:
+          PGPASSWORD: setukavach_ci_password
+        run: |
+          psql -h 127.0.0.1 -U setukavach -d setukavach -f supabase/local_dev_bootstrap.sql
+
+      - name: Install service virtualenvs
+        run: |
+          (cd services/dpdp-gateway && uv venv .venv && uv pip install --python .venv/bin/python -e ".[dev]")
+          (cd services/ops-agent && uv venv .venv && uv pip install --python .venv/bin/python -e ".[dev]")
+
+      - name: Start live dpdp-gateway & ops-agent
+        env:
+          DPDP_ENV: dev
+          DPDP_USE_MEMORY_VAULT: "false"
+          REDIS_URL: redis://127.0.0.1:6379/0
+          SUPABASE_DB_URL: postgresql://setukavach:setukavach_ci_password@127.0.0.1:5432/setukavach
+          DPDP_GATEWAY_URL: http://127.0.0.1:8001
+          LLM_PROVIDER: ${{ inputs.llm_provider || 'mock' }}
+          LOCAL_LLM_BASE_URL: ${{ inputs.llm_base_url || '' }}
+          INTERNAL_VAULT_SECRET: ci-ephemeral-vault-secret-live-evals
+          TIERED_AUTONOMY_ENABLED: "true"
+          AUTO_REFUND_LIMIT_INR: "500"
+        run: |
+          services/dpdp-gateway/.venv/bin/uvicorn app.main:app --app-dir services/dpdp-gateway --host 127.0.0.1 --port 8001 &
+          services/ops-agent/.venv/bin/uvicorn app.main:app --app-dir services/ops-agent --host 127.0.0.1 --port 8002 &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8001/healthz >/dev/null && curl -sf http://127.0.0.1:8002/healthz >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Services did not become healthy in time" >&2
+          exit 1
+
+      - name: Run live eval suite (separate artifact from mock PR CI)
+        run: |
+          python3 evals/runner.py --live \
+            --gateway-url http://127.0.0.1:8001 \
+            --agent-url http://127.0.0.1:8002 \
+            --output evals/reports/live.json \
+            --fail-on-gate
+
+      - name: Upload live eval report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report-live
+          path: evals/reports/live.json
+          if-no-files-found: ignore

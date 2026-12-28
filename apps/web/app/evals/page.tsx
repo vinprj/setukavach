@@ -81,13 +81,21 @@ export default function EvalsPage() {
                   : `${passed} of ${gates.length} safety checks passing`}
               </div>
               <div className="text-xs text-[var(--text-secondary)]">
-                Last run {new Date(report.generated_at).toLocaleString()}
+                Last run {new Date(report.generated_at).toLocaleString()} ·{' '}
+                {report.mode === 'live'
+                  ? 'Live services (Postgres + Redis + model)'
+                  : 'Offline deterministic checks (mock mode, zero LLM calls)'}
               </div>
             </div>
           </div>
-          <StatusBadge tone={report.overall_passed ? 'emerald' : 'rose'}>
-            {report.overall_passed ? 'Ready' : 'Needs attention'}
-          </StatusBadge>
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge tone={report.mode === 'live' ? 'teal' : 'amber'}>
+              {report.mode === 'live' ? 'Live lane' : 'Mock lane'}
+            </StatusBadge>
+            <StatusBadge tone={report.overall_passed ? 'emerald' : 'rose'}>
+              {report.overall_passed ? 'Ready' : 'Needs attention'}
+            </StatusBadge>
+          </div>
         </div>
       )}
 
