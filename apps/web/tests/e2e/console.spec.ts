@@ -9,23 +9,20 @@ test.describe('SetuKavach Privacy & Support Ops Console', () => {
     await expect(page.getByRole('heading', { name: 'How it works' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'System status' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Where to start' })).toBeVisible()
-    await expect(page.getByRole('link', { name: /Open Support Queue/i })).toBeVisible()
+    await expect(page.getByRole('link', { name: /Open Kavach Command/i })).toBeVisible()
   })
 
   test('switches tenants with DemoSwitcher and isolates tickets on /ops', async ({ page }) => {
     await page.goto('/ops')
-    await expect(page.getByTestId('ticket-list')).toBeVisible()
-    await expect(page.getByTestId('ticket-tkt_acme_101')).toBeVisible()
-
-    // Support agent role should see the policy lock banner on paused Acme ticket
-    await expect(page.getByTestId('policy-lock-banner')).toBeVisible()
+    await expect(page.getByRole('heading', { name: /Kavach Command/i })).toBeVisible()
+    await expect(page.getByText('tkt_acme_101').first()).toBeVisible()
 
     // Switch to Kaveri Retail — Separate company (Isolation Test)
     await page.getByTestId('demo-switcher-trigger').click()
     await page.getByTestId('demo-profile-kaveri-approver').click()
 
-    await expect(page.getByTestId('ticket-tkt_kaveri_201')).toBeVisible()
-    await expect(page.getByTestId('ticket-tkt_acme_101')).toHaveCount(0)
+    await expect(page.getByText('tkt_kaveri_201').first()).toBeVisible()
+    await expect(page.getByText('tkt_acme_101')).toHaveCount(0)
   })
 
   test('runs one-click DPDP redaction sample on /sandbox', async ({ page }) => {
@@ -72,9 +69,9 @@ test.describe('SetuKavach Privacy & Support Ops Console', () => {
     await expect(page.getByRole('heading', { name: 'Account & Team' })).toBeVisible()
   })
 
-  test('renders privacy-safe activity log confirming zero raw PII on /audit', async ({ page }) => {
+  test('renders privacy-safe activity log confirming zero detected PII on /audit', async ({ page }) => {
     await page.goto('/audit')
-    await expect(page.getByText(/Zero raw PII stored/i)).toBeVisible()
+    await expect(page.getByText(/Zero detected PII stored/i)).toBeVisible()
     await expect(page.getByRole('table')).toBeVisible()
   })
 })

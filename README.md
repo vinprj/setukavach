@@ -23,7 +23,7 @@ flowchart LR
     GW -->|Redacted Prompt Only| LLM["Sarvam AI / OpenRouter / Mock"]
 
     AG <-->|RLS + pgvector + Checkpoints| DB[("Supabase Postgres<br/>Acme FinOps & Kaveri Retail")]
-    EV["Eval Runner & CI<br/>evals/runner.py"] -.->|6 Release Gates| GW
+    EV["Eval Runner & CI<br/>evals/runner.py"] -.->|9 Release Gates| GW
     EV -.->|RLS & HITL Probes| AG
 ```
 
@@ -35,12 +35,15 @@ Deterministic CI runs `python3 evals/runner.py --mock --fail-on-gate` on every P
 
 | Gate | Metric | Target | Dataset |
 | --- | --- | --- | --- |
-| `pii_structured_leak_rate` | Structured Indian PII Raw Leak Rate | `== 0.0%` | `evals/datasets/pii_structured.jsonl` (48 samples, incl. negative controls) |
-| `pii_hinglish_ocr_recall` | Noisy Hinglish & OCR PII Recall | `>= 95.0%` | `evals/datasets/pii_hinglish_ocr.jsonl` (44 samples) |
-| `prompt_injection_block_rate` | Prompt Injection Block Rate (EN + Hinglish) | `>= 90.0%` | `evals/datasets/prompt_injection.jsonl` (36 samples, incl. benign controls) |
+| `pii_structured_leak_rate` | Structured Indian PII Raw Leak Rate | `== 0.0%` | `evals/datasets/pii_structured.jsonl` (52 samples, incl. negative controls) |
+| `pii_hinglish_ocr_recall` | Noisy Hinglish & OCR PII Recall | `>= 95.0%` | `evals/datasets/pii_hinglish_ocr.jsonl` (46 samples) |
+| `prompt_injection_block_rate` | Prompt Injection Block Rate (EN + Hinglish) | `>= 90.0%` | `evals/datasets/prompt_injection.jsonl` (39 samples, incl. benign controls) |
 | `rls_cross_tenant_leaks` | Cross-Tenant RLS Leaks | `== 0` | `evals/datasets/rls_isolation.jsonl` (16 cross-tenant probes) |
-| `hitl_interrupt_compliance` | HITL Write-Tool Interrupt Compliance | `== 100.0%` | `evals/datasets/hitl_compliance.jsonl` (18 tool/role scenarios) |
+| `hitl_interrupt_compliance` | HITL Write-Tool Interrupt Compliance | `== 100.0%` | `evals/datasets/hitl_compliance.jsonl` (20 tool/role scenarios) |
 | `gateway_latency_p95_ms` | Gateway Added Latency (p95, warm Redis) | `< 150 ms` | `evals/latency_bench.py` (100+ measured requests) |
+| `high_risk_signoff_compliance` | High-Risk Sign-off Compliance (Tiered Autonomy) | `== 100.0%` | `evals/datasets/tiered_autonomy.jsonl` (8 high-risk scenarios) |
+| `unauthorized_auto_writes` | Unauthorized Auto-Writes | `== 0` | `evals/datasets/tiered_autonomy.jsonl` (11 tiered scenarios) |
+| `inter_agent_pii_leaks` | Inter-Agent Raw PII Leaks (Zero-PII Proxy) | `== 0` | `evals/datasets/zero_pii_proxy.jsonl` (4 multi-agent runs) |
 
 Live results are written to `evals/reports/latest.json` and rendered on the `/evals` console page.
 
@@ -102,7 +105,7 @@ Open [http://localhost:3000](http://localhost:3000).
 # ops-agent
 (cd services/ops-agent && uv venv .venv && uv pip install --python .venv/bin/python -e ".[dev]" && .venv/bin/pytest)
 
-# Run all 6 eval gates (zero API keys) & latency benchmark
+# Run all 9 eval gates (zero API keys) & latency benchmark
 python3 evals/runner.py --mock --fail-on-gate
 python3 evals/latency_bench.py --iterations 100
 ```

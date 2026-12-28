@@ -54,7 +54,7 @@ export default function OverviewPage() {
       step: '2',
       title: 'Pause risky actions',
       body: `The support assistant drafts a reply, then stops refunds over ₹${agentConfig.refundApprovalLimitInr.toLocaleString('en-IN')} until a manager approves.`,
-      cta: 'Open Support Queue',
+      cta: 'Open Kavach Command',
       href: '/ops',
       icon: Inbox,
     },
@@ -80,7 +80,7 @@ export default function OverviewPage() {
       title: 'Test manager approvals and company privacy',
       detail: 'Try analyzing tickets as a Support agent, then switch to Manager or Kaveri Retail in the top bar.',
       href: '/ops',
-      destination: 'Support Queue',
+      destination: 'Kavach Command',
       icon: Inbox,
     },
     {

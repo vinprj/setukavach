@@ -62,7 +62,9 @@ class Settings:
         )
     )
     default_tenant_id: str = DEFAULT_ORG_A_ID
-    refund_high_risk_threshold_inr: float = 2000.0
+    refund_high_risk_threshold_inr: float = field(
+        default_factory=lambda: float(os.getenv("REFUND_HIGH_RISK_THRESHOLD_INR", "2000"))
+    )
     tiered_autonomy_enabled: bool = field(
         default_factory=lambda: _parse_bool(os.getenv("TIERED_AUTONOMY_ENABLED"), default=True)
     )
