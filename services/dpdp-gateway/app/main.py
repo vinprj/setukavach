@@ -222,6 +222,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             redis_client=redis_client,
             store_redacted_prompts=cfg.audit_store_redacted_prompts,
             max_prompt_chars=cfg.audit_prompt_preview_max_chars,
+            postgres_dsn=cfg.audit_database_url,
         )
         app.state.settings = cfg
         app.state.vault = vault
@@ -272,6 +273,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             body.text,
             redact_emails=cfg.redact_personal_emails,
             email_allowlist_domains=cfg.email_allowlist_domains,
+            ner_provider=cfg.ner_provider,
+            ner_spacy_model=cfg.ner_spacy_model,
         )
         injection = scan_text(
             body.text,
@@ -330,6 +333,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 body.text,
                 redact_emails=cfg.redact_personal_emails,
                 email_allowlist_domains=cfg.email_allowlist_domains,
+                ner_provider=cfg.ner_provider,
+                ner_spacy_model=cfg.ner_spacy_model,
             )[0]
             if cfg.audit_store_redacted_prompts
             else None
@@ -504,6 +509,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     existing_map=canonical_map,
                     redact_emails=cfg.redact_personal_emails,
                     email_allowlist_domains=cfg.email_allowlist_domains,
+                    ner_provider=cfg.ner_provider,
+                    ner_spacy_model=cfg.ner_spacy_model,
                 )
                 msg_dict["content"] = redacted
                 all_entities.extend(ents)
@@ -527,6 +534,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             existing_map=canonical_map,
                             redact_emails=cfg.redact_personal_emails,
                             email_allowlist_domains=cfg.email_allowlist_domains,
+                            ner_provider=cfg.ner_provider,
+                            ner_spacy_model=cfg.ner_spacy_model,
                         )
                         new_parts.append({**part, "text": redacted})
                         all_entities.extend(ents)
@@ -815,6 +824,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raw_text,
             redact_emails=cfg.redact_personal_emails,
             email_allowlist_domains=cfg.email_allowlist_domains,
+            ner_provider=cfg.ner_provider,
+            ner_spacy_model=cfg.ner_spacy_model,
         )
         inj = scan_text(
             raw_text,

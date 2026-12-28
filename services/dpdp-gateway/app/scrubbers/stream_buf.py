@@ -5,7 +5,19 @@ from __future__ import annotations
 import re
 from collections.abc import Awaitable, Callable
 
-_TOKEN_TYPES = ("AADHAAR", "PAN", "UPI", "PHONE", "IFSC", "BANK_ACCOUNT", "GSTIN", "UTR", "EMAIL")
+_TOKEN_TYPES = (
+    "AADHAAR",
+    "PAN",
+    "UPI",
+    "PHONE",
+    "IFSC",
+    "BANK_ACCOUNT",
+    "GSTIN",
+    "UTR",
+    "EMAIL",
+    "PERSON",
+    "LOCATION",
+)
 _FULL_TOKEN_RE = re.compile(r"\[PII_(?:" + "|".join(_TOKEN_TYPES) + r")_[0-9a-f]{6}\]")
 _MAX_TOKEN_LEN = max(len(f"[PII_{t}_000000]") for t in _TOKEN_TYPES)
 _HEX_TAIL_RE = re.compile(r"^[0-9a-f]{0,6}\]?$")

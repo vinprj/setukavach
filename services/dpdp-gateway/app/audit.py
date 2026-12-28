@@ -8,6 +8,7 @@ NEVER stores raw detected PII, API keys, or responses.
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from collections import deque
 from datetime import UTC, datetime
@@ -17,7 +18,44 @@ from redis.asyncio import Redis
 
 from app.schemas import AuditAction, AuditEvent
 
+logger = logging.getLogger(__name__)
 _AUDIT_REDIS_KEY = "dpdp:audit:events"
+
+
+def _persist_audit_postgres(dsn: str, event: AuditEvent) -> bool:
+    """Persist metadata-only audit event to Postgres when psycopg is installed."""
+    try:
+        import psycopg  # type: ignore[import-not-found]
+    except ImportError:
+        logger.debug("AUDIT_DATABASE_URL set but psycopg is not installed; skipping PG audit write.")
+        return False
+    try:
+        with psycopg.connect(dsn, connect_timeout=3) as conn, conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO audit_events "
+                "(id, ts, tenant_id, request_id, endpoint, entity_counts, "
+                "injection_blocked, risk_score, provider, latency_ms, action) "
+                "VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (id) DO NOTHING",
+                (
+                    event.id,
+                    event.ts,
+                    event.tenant_id,
+                    event.request_id,
+                    event.endpoint,
+                    json.dumps(event.entity_counts),
+                    event.injection_blocked,
+                    event.risk_score,
+                    event.provider,
+                    event.latency_ms,
+                    event.action,
+                ),
+            )
+            conn.commit()
+        return True
+    except Exception as exc:
+        logger.warning("Postgres audit write failed (falling back to Redis/memory): %s", exc)
+        return False
 
 
 class AuditStore:
@@ -28,12 +66,14 @@ class AuditStore:
         *,
         store_redacted_prompts: bool = False,
         max_prompt_chars: int = 500,
+        postgres_dsn: str | None = None,
     ) -> None:
         self.max_events = max_events
         self._buffer: deque[AuditEvent] = deque(maxlen=max_events)
         self._redis = redis_client
         self.store_redacted_prompts = store_redacted_prompts
         self.max_prompt_chars = max(64, max_prompt_chars)
+        self.postgres_dsn = (postgres_dsn or "").strip() or None
 
     def _sanitize_preview(self, text: str | None) -> str | None:
         if not self.store_redacted_prompts or not text:
@@ -120,6 +160,10 @@ class AuditStore:
             except Exception:
                 # Audit persistence must never fail the request path if Redis blips.
                 pass
+        if self.postgres_dsn:
+            import asyncio
+
+            await asyncio.to_thread(_persist_audit_postgres, self.postgres_dsn, event)
         return event
 
     async def list_events(self, *, tenant_id: str | None = None, limit: int = 50) -> list[AuditEvent]:

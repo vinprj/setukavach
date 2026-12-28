@@ -108,6 +108,9 @@ class Settings:
     injection_block_threshold: float = 0.7
     redact_personal_emails: bool = False
     email_allowlist_domains: list[str] = field(default_factory=list)
+    audit_database_url: str | None = None
+    ner_provider: str = "none"
+    ner_spacy_model: str = "en_core_web_sm"
     ocr_max_file_bytes: int = 10 * 1024 * 1024
     ocr_poll_interval_seconds: float = 2.0
     ocr_max_poll_attempts: int = 60
@@ -162,6 +165,9 @@ class Settings:
                 os.getenv("REDACT_PERSONAL_EMAILS"), default=False
             ),
             email_allowlist_domains=_parse_hosts(os.getenv("EMAIL_ALLOWLIST_DOMAINS")),
+            audit_database_url=os.getenv("AUDIT_DATABASE_URL", "").strip() or None,
+            ner_provider=os.getenv("NER_PROVIDER", "none").strip().lower(),
+            ner_spacy_model=os.getenv("NER_SPACY_MODEL", "en_core_web_sm").strip(),
             ocr_max_file_bytes=int(os.getenv("OCR_MAX_FILE_BYTES", str(10 * 1024 * 1024))),
             ocr_poll_interval_seconds=float(os.getenv("OCR_POLL_INTERVAL_SECONDS", "2.0")),
             ocr_max_poll_attempts=int(os.getenv("OCR_MAX_POLL_ATTEMPTS", "60")),

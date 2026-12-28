@@ -12,21 +12,24 @@ from app.schemas import DetectedEntity, DetectorType, EntityType
 from app.scrubbers.email_pii import detect_email_pii
 from app.scrubbers.hinglish import detect_hinglish_ocr_pii
 from app.scrubbers.indian_pii import RawMatch, detect_structured_pii
+from app.scrubbers.ner_pii import detect_ner_pii
 
 PII_TOKEN_PATTERN = re.compile(
-    r"\[PII_(?:AADHAAR|PAN|UPI|PHONE|IFSC|BANK_ACCOUNT|GSTIN|UTR|EMAIL)_[0-9a-f]{6}\]"
+    r"\[PII_(?:AADHAAR|PAN|UPI|PHONE|IFSC|BANK_ACCOUNT|GSTIN|UTR|EMAIL|PERSON|LOCATION)_[0-9a-f]{6}\]"
 )
 
 _TYPE_PRIORITY: dict[EntityType, int] = {
-    "AADHAAR": 9,
-    "GSTIN": 8,
-    "PAN": 7,
-    "IFSC": 6,
-    "UTR": 5,
-    "UPI": 4,
-    "BANK_ACCOUNT": 3,
-    "PHONE": 2,
-    "EMAIL": 1,
+    "AADHAAR": 11,
+    "GSTIN": 10,
+    "PAN": 9,
+    "IFSC": 8,
+    "UTR": 7,
+    "UPI": 6,
+    "BANK_ACCOUNT": 5,
+    "PHONE": 4,
+    "EMAIL": 3,
+    "PERSON": 2,
+    "LOCATION": 1,
 }
 
 
@@ -80,6 +83,8 @@ def redact_text(
     existing_map: dict[tuple[EntityType, str], str] | None = None,
     redact_emails: bool = False,
     email_allowlist_domains: Iterable[str] | None = None,
+    ner_provider: str = "none",
+    ner_spacy_model: str = "en_core_web_sm",
 ) -> tuple[str, list[DetectedEntity], dict[str, str]]:
     """Detect and replace Indian PII with `[PII_<TYPE>_<6-hex>]` placeholders.
 
@@ -93,6 +98,10 @@ def redact_text(
     raw_matches.extend(detect_hinglish_ocr_pii(text))
     if redact_emails:
         raw_matches.extend(detect_email_pii(text, allowlist_domains=email_allowlist_domains))
+    if ner_provider and ner_provider.lower() != "none":
+        raw_matches.extend(
+            detect_ner_pii(text, provider=ner_provider, model_name=ner_spacy_model)
+        )
     selected = _resolve_overlaps(raw_matches)
 
     if not selected:

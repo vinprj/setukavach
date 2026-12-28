@@ -6,8 +6,20 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-EntityType = Literal["AADHAAR", "PAN", "UPI", "PHONE", "IFSC", "BANK_ACCOUNT", "GSTIN", "UTR", "EMAIL"]
-DetectorType = Literal["verhoeff", "regex", "hinglish", "ocr"]
+EntityType = Literal[
+    "AADHAAR",
+    "PAN",
+    "UPI",
+    "PHONE",
+    "IFSC",
+    "BANK_ACCOUNT",
+    "GSTIN",
+    "UTR",
+    "EMAIL",
+    "PERSON",
+    "LOCATION",
+]
+DetectorType = Literal["verhoeff", "regex", "hinglish", "ocr", "ner"]
 Severity = Literal["none", "low", "medium", "high"]
 ScanSource = Literal["user", "tool_output", "document"]
 AuditAction = Literal["redacted", "blocked", "forwarded"]
