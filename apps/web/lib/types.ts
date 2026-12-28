@@ -109,6 +109,14 @@ export interface Ticket {
   tags?: string[]
 }
 
+export interface AgentHandoff {
+  from_agent: string
+  to_agent: string
+  reason: string
+  masked_summary?: string
+  ts?: string
+}
+
 export interface TraceStep {
   node?: string
   step?: string
@@ -120,6 +128,8 @@ export interface TraceStep {
   details?: Record<string, unknown>
   data?: Record<string, unknown>
   ts?: string
+  agent?: string | null
+  handoff_to?: string | null
 }
 
 export interface PendingAction {
@@ -151,6 +161,9 @@ export interface AgentRun {
   decision?: 'approve' | 'reject' | string | null
   decision_comment?: string | null
   execution_result?: Record<string, unknown> | null
+  active_agent?: string | null
+  autonomy_decision?: 'auto_resolved' | 'needs_signoff' | 'blocked' | 'read_only' | string | null
+  handoffs?: AgentHandoff[]
   _source?: DataSourceMode
 }
 

@@ -65,6 +65,63 @@ export function getChatToolLabel(tool: string): string {
   return CHAT_TOOL_LABELS[tool] ?? tool.replace(/_/g, ' ')
 }
 
+export interface AgentDisplayMeta {
+  label: string
+  shortLabel: string
+  role: string
+}
+
+export const KAVACH_AGENT_META: Record<string, AgentDisplayMeta> = {
+  intake_guard: {
+    label: 'Kavach Privacy Guard',
+    shortLabel: 'Privacy Guard',
+    role: 'Masks Aadhaar, PAN, UPI, phone & blocks tricks',
+  },
+  supervisor: {
+    label: 'Command Router',
+    shortLabel: 'Router',
+    role: 'Routes masked events to the right desk',
+  },
+  payments: {
+    label: 'Payments & UPI Desk',
+    shortLabel: 'Payments',
+    role: 'Checks orders, UTR, payouts & refunds',
+  },
+  risk_fraud: {
+    label: 'Risk & Fraud Desk',
+    shortLabel: 'Risk & Fraud',
+    role: 'Reviews chargebacks, anomalies & UPI changes',
+  },
+  dpdp_compliance: {
+    label: 'DPDP Compliance Desk',
+    shortLabel: 'DPDP Desk',
+    role: 'Handles erasure vs GST/RBI/PMLA retention',
+  },
+  policy_gate: {
+    label: 'Policy Gate',
+    shortLabel: 'Policy Gate',
+    role: 'Auto-resolves low-risk or pauses for sign-off',
+  },
+  executor: {
+    label: 'Settlement Executor',
+    shortLabel: 'Executor',
+    role: 'Resolves vaulted token strictly at write time',
+  },
+}
+
+export function getAgentLabel(agentId: string | null | undefined): string {
+  if (!agentId) return 'Command Router'
+  return KAVACH_AGENT_META[agentId]?.label ?? agentId.replace(/_/g, ' ')
+}
+
+export function getAutonomyLabel(decision: string | null | undefined): string {
+  if (decision === 'auto_resolved') return 'Auto-resolved'
+  if (decision === 'needs_signoff') return 'Needs Sign-off'
+  if (decision === 'blocked') return 'Blocked'
+  if (decision === 'read_only') return 'Checked'
+  return 'Pending'
+}
+
 export function getPendingToolLabel(tool?: string): string {
   if (tool === 'approve_refund') return 'Customer refund'
   if (tool === 'update_bank_upi') return 'Update payout UPI'
