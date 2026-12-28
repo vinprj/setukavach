@@ -10,6 +10,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   GSTIN: 'GSTIN',
   UTR: 'UTR / RRN',
   EMAIL: 'Email address',
+  PERSON: 'Name',
+  LOCATION: 'Address / location',
 }
 
 export function getEntityLabel(type: string): string {

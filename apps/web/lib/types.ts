@@ -27,6 +27,8 @@ export type EntityType =
   | 'GSTIN'
   | 'UTR'
   | 'EMAIL'
+  | 'PERSON'
+  | 'LOCATION'
 export type DetectorType = 'verhoeff' | 'regex' | 'hinglish' | 'ocr'
 export type Severity = 'none' | 'low' | 'medium' | 'high'
 

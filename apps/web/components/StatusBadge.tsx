@@ -68,6 +68,7 @@ export function entityTone(type: string): BadgeTone {
   if (type === 'IFSC') return 'indigo'
   if (type === 'UTR') return 'sky'
   if (type === 'EMAIL') return 'teal'
+  if (type === 'PERSON' || type === 'LOCATION') return 'indigo'
   if (type === 'BANK_ACCOUNT') return 'amber'
   if (type === 'UPI') return 'indigo'
   if (type === 'PHONE') return 'sky'
