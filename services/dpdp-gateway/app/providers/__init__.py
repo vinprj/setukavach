@@ -2,6 +2,7 @@
 
 from app.providers.base import LLMProvider, ProviderError, VisionProvider
 from app.providers.mock import MockLLMProvider, MockVisionProvider
+from app.providers.openai_compat import OpenAICompatibleLLMProvider
 from app.providers.openrouter import OpenRouterLLMProvider
 from app.providers.sarvam import SarvamLLMProvider, SarvamVisionProvider, extract_zip_text
 
@@ -9,6 +10,7 @@ __all__ = [
     "LLMProvider",
     "MockLLMProvider",
     "MockVisionProvider",
+    "OpenAICompatibleLLMProvider",
     "OpenRouterLLMProvider",
     "ProviderError",
     "SarvamLLMProvider",

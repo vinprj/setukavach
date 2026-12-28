@@ -5,19 +5,11 @@ from __future__ import annotations
 import re
 from collections.abc import Awaitable, Callable
 
-_FULL_TOKEN_RE = re.compile(r"\[PII_(?:AADHAAR|PAN|UPI|PHONE)_[0-9a-f]{6}\]")
-_MAX_TOKEN_LEN = len("[PII_AADHAAR_000000]")  # 20 chars
-
-# Matches any valid prefix of `[PII_(AADHAAR|PAN|UPI|PHONE)_<6-hex>]`.
-_TOKEN_PREFIX_RE = re.compile(
-    r"^\[(?:"
-    r"P(?:I(?:I(?:_(?:"
-    r"A(?:A(?:D(?:H(?:A(?:A(?:R(?:_[0-9a-f]{0,6}\]?)?)?)?)?)?)?)?"
-    r"|P(?:A(?:N(?:_[0-9a-f]{0,6}\]?)?)?|H(?:O(?:N(?:E(?:_[0-9a-f]{0,6}\]?)?)?)?)?)?"
-    r"|U(?:P(?:I(?:_[0-9a-f]{0,6}\]?)?)?)?"
-    r")?)?)?)?"
-    r")?$"
-)
+_TOKEN_TYPES = ("AADHAAR", "PAN", "UPI", "PHONE", "IFSC", "BANK_ACCOUNT", "GSTIN", "UTR", "EMAIL")
+_FULL_TOKEN_RE = re.compile(r"\[PII_(?:" + "|".join(_TOKEN_TYPES) + r")_[0-9a-f]{6}\]")
+_MAX_TOKEN_LEN = max(len(f"[PII_{t}_000000]") for t in _TOKEN_TYPES)
+_HEX_TAIL_RE = re.compile(r"^[0-9a-f]{0,6}\]?$")
+_TOKEN_PREFIXES = tuple(f"[PII_{t}_" for t in _TOKEN_TYPES)
 
 SyncResolver = Callable[[str], str | None]
 AsyncResolver = Callable[[str], Awaitable[str | None]]
@@ -26,7 +18,13 @@ AsyncResolver = Callable[[str], Awaitable[str | None]]
 def _is_possible_token_prefix(tail: str) -> bool:
     if not tail or len(tail) > _MAX_TOKEN_LEN:
         return False
-    return bool(_TOKEN_PREFIX_RE.fullmatch(tail))
+    for prefix in _TOKEN_PREFIXES:
+        if len(tail) <= len(prefix):
+            if prefix.startswith(tail):
+                return True
+        elif tail.startswith(prefix) and _HEX_TAIL_RE.fullmatch(tail[len(prefix) :]):
+            return True
+    return False
 
 
 class TokenStreamBuffer:

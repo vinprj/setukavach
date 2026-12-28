@@ -9,9 +9,9 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Literal
 
-ProviderName = Literal["sarvam", "openrouter", "mock"]
+ProviderName = Literal["sarvam", "openrouter", "local", "mock"]
 
-_VALID_PROVIDERS: set[str] = {"sarvam", "openrouter", "mock"}
+_VALID_PROVIDERS: set[str] = {"sarvam", "openrouter", "local", "mock"}
 DEFAULT_TENANT_ID = "11111111-1111-1111-1111-111111111111"
 
 
@@ -51,16 +51,31 @@ def resolve_vault_key(raw_key: str | None, dpdp_env: str) -> bytes:
     raise ValueError("VAULT_MASTER_KEY is required when DPDP_ENV is not 'dev' or 'test'")
 
 
-def _resolve_provider(raw: str | None, sarvam_key: str | None, openrouter_key: str | None) -> ProviderName:
+def _parse_hosts(raw: str | None) -> list[str]:
+    if not raw or not raw.strip():
+        return []
+    return [host.strip() for host in raw.split(",") if host.strip()]
+
+
+def _resolve_provider(
+    raw: str | None,
+    sarvam_key: str | None,
+    openrouter_key: str | None,
+    local_base_url: str | None = None,
+) -> ProviderName:
     if raw and raw.strip():
         normalized = raw.strip().lower()
         if normalized in _VALID_PROVIDERS:
             return normalized  # type: ignore[return-value]
-        raise ValueError(f"Unsupported LLM_PROVIDER: {raw!r}. Expected sarvam, openrouter, or mock.")
+        raise ValueError(
+            f"Unsupported LLM_PROVIDER: {raw!r}. Expected sarvam, openrouter, local, or mock."
+        )
     if sarvam_key:
         return "sarvam"
     if openrouter_key:
         return "openrouter"
+    if local_base_url:
+        return "local"
     return "mock"
 
 
@@ -74,6 +89,11 @@ class Settings:
     openrouter_api_key: str | None = None
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     openrouter_default_model: str = "openai/gpt-4o-mini"
+    local_llm_base_url: str | None = None
+    local_llm_api_key: str | None = None
+    local_llm_default_model: str = ""
+    allow_custom_llm_endpoints: bool = True
+    custom_llm_allowed_hosts: list[str] = field(default_factory=list)
     redis_url: str = "redis://localhost:6379/0"
     vault_master_key: bytes = field(default_factory=lambda: resolve_vault_key(None, "dev"))
     vault_ttl_seconds: int = 300
@@ -83,7 +103,11 @@ class Settings:
         default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
     )
     audit_max_events: int = 500
+    audit_store_redacted_prompts: bool = False
+    audit_prompt_preview_max_chars: int = 500
     injection_block_threshold: float = 0.7
+    redact_personal_emails: bool = False
+    email_allowlist_domains: list[str] = field(default_factory=list)
     ocr_max_file_bytes: int = 10 * 1024 * 1024
     ocr_poll_interval_seconds: float = 2.0
     ocr_max_poll_attempts: int = 60
@@ -93,7 +117,14 @@ class Settings:
         dpdp_env = os.getenv("DPDP_ENV", "dev").strip().lower()
         sarvam_key = os.getenv("SARVAM_API_KEY") or None
         openrouter_key = os.getenv("OPENROUTER_API_KEY") or None
-        llm_provider = _resolve_provider(os.getenv("LLM_PROVIDER"), sarvam_key, openrouter_key)
+        local_base_raw = os.getenv("LOCAL_LLM_BASE_URL", "").strip()
+        local_base_url = local_base_raw.rstrip("/") if local_base_raw else None
+        local_api_key = os.getenv("LOCAL_LLM_API_KEY") or None
+        llm_provider = _resolve_provider(
+            os.getenv("LLM_PROVIDER"), sarvam_key, openrouter_key, local_base_url
+        )
+        default_allow_custom = dpdp_env in {"dev", "test"}
+        default_store_redacted = dpdp_env == "dev"
         vault_key = resolve_vault_key(os.getenv("VAULT_MASTER_KEY"), dpdp_env)
         return cls(
             dpdp_env=dpdp_env,
@@ -106,6 +137,13 @@ class Settings:
                 "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"
             ).rstrip("/"),
             openrouter_default_model=os.getenv("OPENROUTER_DEFAULT_MODEL", "openai/gpt-4o-mini"),
+            local_llm_base_url=local_base_url,
+            local_llm_api_key=local_api_key,
+            local_llm_default_model=os.getenv("LOCAL_LLM_DEFAULT_MODEL", "").strip(),
+            allow_custom_llm_endpoints=_parse_bool(
+                os.getenv("ALLOW_CUSTOM_LLM_ENDPOINTS"), default=default_allow_custom
+            ),
+            custom_llm_allowed_hosts=_parse_hosts(os.getenv("CUSTOM_LLM_ALLOWED_HOSTS")),
             redis_url=os.getenv("REDIS_URL", "redis://localhost:6379/0"),
             vault_master_key=vault_key,
             vault_ttl_seconds=int(os.getenv("VAULT_TTL_SECONDS", "300")),
@@ -113,7 +151,17 @@ class Settings:
             default_tenant_id=os.getenv("DEFAULT_TENANT_ID", DEFAULT_TENANT_ID),
             allowed_origins=_parse_origins(os.getenv("ALLOWED_ORIGINS")),
             audit_max_events=int(os.getenv("AUDIT_MAX_EVENTS", "500")),
+            audit_store_redacted_prompts=_parse_bool(
+                os.getenv("AUDIT_STORE_REDACTED_PROMPTS"), default=default_store_redacted
+            ),
+            audit_prompt_preview_max_chars=max(
+                64, int(os.getenv("AUDIT_PROMPT_PREVIEW_MAX_CHARS", "500"))
+            ),
             injection_block_threshold=float(os.getenv("INJECTION_BLOCK_THRESHOLD", "0.7")),
+            redact_personal_emails=_parse_bool(
+                os.getenv("REDACT_PERSONAL_EMAILS"), default=False
+            ),
+            email_allowlist_domains=_parse_hosts(os.getenv("EMAIL_ALLOWLIST_DOMAINS")),
             ocr_max_file_bytes=int(os.getenv("OCR_MAX_FILE_BYTES", str(10 * 1024 * 1024))),
             ocr_poll_interval_seconds=float(os.getenv("OCR_POLL_INTERVAL_SECONDS", "2.0")),
             ocr_max_poll_attempts=int(os.getenv("OCR_MAX_POLL_ATTEMPTS", "60")),

@@ -6,12 +6,12 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-EntityType = Literal["AADHAAR", "PAN", "UPI", "PHONE"]
+EntityType = Literal["AADHAAR", "PAN", "UPI", "PHONE", "IFSC", "BANK_ACCOUNT", "GSTIN", "UTR", "EMAIL"]
 DetectorType = Literal["verhoeff", "regex", "hinglish", "ocr"]
 Severity = Literal["none", "low", "medium", "high"]
 ScanSource = Literal["user", "tool_output", "document"]
 AuditAction = Literal["redacted", "blocked", "forwarded"]
-ProviderType = Literal["sarvam", "openrouter", "mock"]
+ProviderType = Literal["sarvam", "openrouter", "local", "mock"]
 RedisStatus = Literal["ok", "memory", "error"]
 
 
@@ -107,7 +107,26 @@ class AuditEvent(BaseModel):
     provider: str = "none"
     latency_ms: float = 0.0
     action: AuditAction
+    redacted_prompt: str | None = None
+    redacted_response: str | None = None
+    matched_rules: list[str] = Field(default_factory=list)
 
 
 class AuditResponse(BaseModel):
     events: list[AuditEvent]
+
+
+class ProviderTestRequest(BaseModel):
+    provider: ProviderType = "local"
+    base_url: str | None = None
+    api_key: str | None = None
+    model: str | None = None
+
+
+class ProviderTestResponse(BaseModel):
+    ok: bool
+    provider: ProviderType
+    base_url: str
+    models: list[str] = Field(default_factory=list)
+    latency_ms: float
+    message: str

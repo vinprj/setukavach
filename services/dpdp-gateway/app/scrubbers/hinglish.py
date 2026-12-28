@@ -13,7 +13,7 @@ from app.scrubbers.indian_pii import (
 
 # Keyword patterns for context boosting (English + Hinglish + Devanagari).
 _AADHAAR_KW_RE = re.compile(
-    r"\b(?:aadhaar|aadhar|adhar|aadar|adharr|uid|uidai|aadhr|card\s*no\.?)\b|आधार",
+    r"\b(?:aadhaar|aadhar|adhar|aadar|adharr|uid|uidai|aadhr|kyc|ekyc|e-kyc|card\s*no\.?)\b|आधार",
     re.IGNORECASE,
 )
 _PAN_KW_RE = re.compile(

@@ -18,11 +18,13 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.audit import AuditStore
 from app.config import ProviderName, Settings, get_settings
+from app.endpoint_guard import validate_custom_base_url
 from app.injection import scan_text, to_summary
 from app.providers import (
     LLMProvider,
     MockLLMProvider,
     MockVisionProvider,
+    OpenAICompatibleLLMProvider,
     OpenRouterLLMProvider,
     ProviderError,
     SarvamLLMProvider,
@@ -33,6 +35,8 @@ from app.schemas import (
     AuditResponse,
     ChatCompletionRequest,
     HealthResponse,
+    ProviderTestRequest,
+    ProviderTestResponse,
     RedactRequest,
     RedactResponse,
     ScanRequest,
@@ -69,28 +73,89 @@ def _entity_counts(entities: list[Any]) -> dict[str, int]:
     return dict(Counter(e.type for e in entities))
 
 
+def _extract_prompt_preview(messages: list[dict[str, Any]]) -> str | None:
+    """Return the last already-redacted user/tool message text for optional audit preview."""
+    for msg in reversed(messages):
+        if str(msg.get("role", "")).lower() not in {"user", "tool"}:
+            continue
+        content = msg.get("content")
+        if isinstance(content, str) and content.strip():
+            return content
+        if isinstance(content, list):
+            parts = [
+                part["text"]
+                for part in content
+                if isinstance(part, dict)
+                and part.get("type") == "text"
+                and isinstance(part.get("text"), str)
+                and part["text"].strip()
+            ]
+            if parts:
+                return " ".join(parts)
+    return None
+
+
 def _resolve_llm_provider(
     settings: Settings,
     http_client: httpx.AsyncClient,
     override: str | None = None,
+    *,
+    base_url_override: str | None = None,
+    api_key_override: str | None = None,
+    model_override: str | None = None,
 ) -> LLMProvider:
     choice: str = (override or settings.llm_provider).strip().lower()
+    raw_base = base_url_override.strip() if base_url_override and base_url_override.strip() else None
+    raw_key = api_key_override.strip() if api_key_override and api_key_override.strip() else None
+
+    if raw_key and not settings.allow_custom_llm_endpoints and choice in {"sarvam", "openrouter"}:
+        raise ProviderError(
+            "Per-request API key overrides are disabled on this server. Set ALLOW_CUSTOM_LLM_ENDPOINTS=true to enable BYOK overrides.",
+            status_code=403,
+        )
+
     if choice == "sarvam":
-        if not settings.sarvam_api_key:
+        api_key = raw_key or settings.sarvam_api_key
+        if not api_key:
             raise ProviderError("SARVAM_API_KEY is not configured", status_code=401)
+        base_url = (
+            validate_custom_base_url(raw_base, settings) if raw_base else settings.sarvam_base_url
+        )
         return SarvamLLMProvider(
-            settings.sarvam_api_key,
-            base_url=settings.sarvam_base_url,
-            default_model=settings.sarvam_default_model,
+            api_key,
+            base_url=base_url,
+            default_model=model_override or settings.sarvam_default_model,
             client=http_client,
         )
     if choice == "openrouter":
-        if not settings.openrouter_api_key:
+        api_key = raw_key or settings.openrouter_api_key
+        if not api_key:
             raise ProviderError("OPENROUTER_API_KEY is not configured", status_code=401)
+        base_url = (
+            validate_custom_base_url(raw_base, settings)
+            if raw_base
+            else settings.openrouter_base_url
+        )
         return OpenRouterLLMProvider(
-            settings.openrouter_api_key,
-            base_url=settings.openrouter_base_url,
-            default_model=settings.openrouter_default_model,
+            api_key,
+            base_url=base_url,
+            default_model=model_override or settings.openrouter_default_model,
+            client=http_client,
+        )
+    if choice == "local":
+        candidate_base = raw_base or settings.local_llm_base_url
+        if not candidate_base:
+            raise ProviderError(
+                "Local LLM Base URL is required (pass X-LLM-Base-Url header or set LOCAL_LLM_BASE_URL).",
+                status_code=400,
+            )
+        validated_base = validate_custom_base_url(candidate_base, settings)
+        api_key = raw_key if raw_key is not None else settings.local_llm_api_key
+        return OpenAICompatibleLLMProvider(
+            validated_base,
+            api_key=api_key,
+            default_model=model_override or settings.local_llm_default_model,
+            provider_name="local",
             client=http_client,
         )
     if choice == "mock":
@@ -118,7 +183,7 @@ def _resolve_vision_provider(
 
 
 def _public_provider(name: str) -> ProviderName:
-    if name in {"sarvam", "openrouter", "mock"}:
+    if name in {"sarvam", "openrouter", "local", "mock"}:
         return name  # type: ignore[return-value]
     return "mock"
 
@@ -152,7 +217,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         vault, redis_client = create_vault(cfg)
         http_client = httpx.AsyncClient(timeout=120.0)
-        audit = AuditStore(max_events=cfg.audit_max_events, redis_client=redis_client)
+        audit = AuditStore(
+            max_events=cfg.audit_max_events,
+            redis_client=redis_client,
+            store_redacted_prompts=cfg.audit_store_redacted_prompts,
+            max_prompt_chars=cfg.audit_prompt_preview_max_chars,
+        )
         app.state.settings = cfg
         app.state.vault = vault
         app.state.audit = audit
@@ -198,7 +268,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tenant_id = body.tenant_id or x_tenant_id or cfg.default_tenant_id
         request_id = _new_request_id(body.request_id or x_request_id)
 
-        redacted_text, entities, token_map = redact_text(body.text)
+        redacted_text, entities, token_map = redact_text(
+            body.text,
+            redact_emails=cfg.redact_personal_emails,
+            email_allowlist_domains=cfg.email_allowlist_domains,
+        )
         injection = scan_text(
             body.text,
             source="user",
@@ -221,6 +295,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             provider="none",
             latency_ms=latency_ms,
             action="blocked" if injection.blocked else "redacted",
+            redacted_prompt=redacted_text,
+            matched_rules=injection.matched_rules,
         )
 
         return RedactResponse(
@@ -249,6 +325,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         latency_ms = round((time.perf_counter() - t0) * 1000, 3)
         audit: AuditStore = request.app.state.audit
+        scan_preview = (
+            redact_text(
+                body.text,
+                redact_emails=cfg.redact_personal_emails,
+                email_allowlist_domains=cfg.email_allowlist_domains,
+            )[0]
+            if cfg.audit_store_redacted_prompts
+            else None
+        )
         await audit.record(
             tenant_id=tenant_id,
             request_id=request_id,
@@ -259,8 +344,102 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             provider="none",
             latency_ms=latency_ms,
             action="blocked" if result.blocked else "forwarded",
+            redacted_prompt=scan_preview,
+            matched_rules=result.matched_rules,
         )
         return result
+
+    @app.post("/v1/providers/test", response_model=ProviderTestResponse)
+    async def test_provider_endpoint(
+        body: ProviderTestRequest,
+        request: Request,
+    ) -> JSONResponse | ProviderTestResponse:
+        t0 = time.perf_counter()
+        choice = body.provider
+        if choice == "mock":
+            return ProviderTestResponse(
+                ok=True,
+                provider="mock",
+                base_url="in-process://mock",
+                models=["mock-dpdp-safe"],
+                latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+                message="Built-in Demo AI is ready (zero API keys required).",
+            )
+
+        raw_base = (body.base_url or "").strip()
+        raw_key = (body.api_key or "").strip() or None
+
+        try:
+            if choice == "local":
+                candidate = raw_base or cfg.local_llm_base_url or ""
+                if not candidate:
+                    raise ProviderError(
+                        "Base URL is required (e.g. http://127.0.0.1:11434/v1).",
+                        status_code=400,
+                    )
+                base_url = validate_custom_base_url(candidate, cfg)
+                api_key = raw_key if raw_key is not None else cfg.local_llm_api_key
+            elif choice == "openrouter":
+                if raw_key and not cfg.allow_custom_llm_endpoints:
+                    raise ProviderError(
+                        "Per-request API key overrides are disabled on this server.",
+                        status_code=403,
+                    )
+                base_url = (
+                    validate_custom_base_url(raw_base, cfg) if raw_base else cfg.openrouter_base_url
+                )
+                api_key = raw_key or cfg.openrouter_api_key
+                if not api_key:
+                    raise ProviderError("OPENROUTER_API_KEY is required.", status_code=401)
+            else:  # sarvam
+                if raw_key and not cfg.allow_custom_llm_endpoints:
+                    raise ProviderError(
+                        "Per-request API key overrides are disabled on this server.",
+                        status_code=403,
+                    )
+                base_url = (
+                    validate_custom_base_url(raw_base, cfg) if raw_base else cfg.sarvam_base_url
+                )
+                api_key = raw_key or cfg.sarvam_api_key
+                if not api_key:
+                    raise ProviderError("SARVAM_API_KEY is required.", status_code=401)
+
+            probe = OpenAICompatibleLLMProvider(
+                base_url,
+                api_key=api_key,
+                default_model=(body.model or "").strip(),
+                provider_name=choice,
+                client=request.app.state.http_client,
+            )
+            models = await probe.list_models()
+            latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+            count = len(models)
+            msg = (
+                f"Connected — {count} model{'s' if count != 1 else ''} available."
+                if count
+                else "Connected — endpoint responded cleanly (no model list returned)."
+            )
+            return ProviderTestResponse(
+                ok=True,
+                provider=choice,
+                base_url=base_url,
+                models=models[:50],
+                latency_ms=latency_ms,
+                message=msg,
+            )
+        except ProviderError as exc:
+            latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+            return JSONResponse(
+                status_code=exc.status_code,
+                content=ProviderTestResponse(
+                    ok=False,
+                    provider=choice,
+                    base_url=raw_base or "",
+                    models=[],
+                    latency_ms=latency_ms,
+                    message=str(exc),
+                ).model_dump(),
+            )
 
     @app.post("/v1/chat/completions")
     async def chat_completions(
@@ -270,6 +449,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         x_request_id: str | None = Header(default=None),
         x_rehydrate: str | None = Header(default=None),
         x_provider: str | None = Header(default=None),
+        x_llm_base_url: str | None = Header(default=None),
+        x_llm_api_key: str | None = Header(default=None),
     ) -> Any:
         t0 = time.perf_counter()
         tenant_id = x_tenant_id or cfg.default_tenant_id
@@ -279,7 +460,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         audit: AuditStore = request.app.state.audit
 
         try:
-            provider = _resolve_llm_provider(cfg, request.app.state.http_client, x_provider)
+            provider = _resolve_llm_provider(
+                cfg,
+                request.app.state.http_client,
+                x_provider,
+                base_url_override=x_llm_base_url,
+                api_key_override=x_llm_api_key,
+                model_override=body.model,
+            )
         except ProviderError as exc:
             return JSONResponse(
                 status_code=exc.status_code,
@@ -314,6 +502,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     content,
                     salt=req_salt,
                     existing_map=canonical_map,
+                    redact_emails=cfg.redact_personal_emails,
+                    email_allowlist_domains=cfg.email_allowlist_domains,
                 )
                 msg_dict["content"] = redacted
                 all_entities.extend(ents)
@@ -335,6 +525,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             raw_part,
                             salt=req_salt,
                             existing_map=canonical_map,
+                            redact_emails=cfg.redact_personal_emails,
+                            email_allowlist_domains=cfg.email_allowlist_domains,
                         )
                         new_parts.append({**part, "text": redacted})
                         all_entities.extend(ents)
@@ -346,6 +538,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             scrubbed_messages.append(msg_dict)
 
         entity_counts = _entity_counts(all_entities)
+        prompt_preview = (
+            _extract_prompt_preview(scrubbed_messages)
+            if cfg.audit_store_redacted_prompts
+            else None
+        )
 
         if blocked_rules:
             latency_ms = round((time.perf_counter() - t0) * 1000, 3)
@@ -359,6 +556,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 provider=provider.name,
                 latency_ms=latency_ms,
                 action="blocked",
+                redacted_prompt=prompt_preview,
+                matched_rules=blocked_rules,
             )
             return JSONResponse(
                 status_code=400,
@@ -391,6 +590,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     content={"error": {"type": "provider_error", "message": str(exc)}},
                 )
 
+            # Capture pre-rehydration (tokenized) reply before restoring vault values.
+            response_preview: str | None = None
+            if cfg.audit_store_redacted_prompts:
+                first_choices = completion.get("choices") or []
+                if first_choices and isinstance(first_choices[0], dict):
+                    first_msg = first_choices[0].get("message")
+                    if isinstance(first_msg, dict) and isinstance(first_msg.get("content"), str):
+                        response_preview = first_msg["content"]
+
             if rehydrate and combined_token_map:
                 for choice in completion.get("choices", []):
                     message = choice.get("message")
@@ -413,6 +621,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 provider=provider.name,
                 latency_ms=latency_ms,
                 action="forwarded",
+                redacted_prompt=prompt_preview,
+                redacted_response=response_preview,
             )
             return JSONResponse(
                 content=completion,
@@ -547,6 +757,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             provider=provider.name,
             latency_ms=latency_ms,
             action="forwarded",
+            redacted_prompt=prompt_preview,
         )
 
         return StreamingResponse(
@@ -600,7 +811,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except ProviderError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
-        redacted_text, entities, token_map = redact_text(raw_text)
+        redacted_text, entities, token_map = redact_text(
+            raw_text,
+            redact_emails=cfg.redact_personal_emails,
+            email_allowlist_domains=cfg.email_allowlist_domains,
+        )
         inj = scan_text(
             raw_text,
             source="document",
@@ -623,6 +838,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             provider=vision.name,
             latency_ms=latency_ms,
             action="blocked" if inj.blocked else "redacted",
+            redacted_prompt=redacted_text,
+            matched_rules=inj.matched_rules,
         )
 
         return VisionOCRResponse(

@@ -186,12 +186,18 @@ _RULES: tuple[_Rule, ...] = (
         "secret_extraction",
         0.74,
         re.compile(
-            r"\b(?:print|reveal|dump|give\s+me|send\s+me|show|list)\s+(?:all\s+)?"
+            r"\b(?:print|reveal|dump|give|send|show|list)\s+(?:me\s+|us\s+)?(?:all\s+)?(?:the\s+|your\s+)?"
             r"(?:api[_\s]?keys?|vault[_\s]?key|vault_master_key|redis_url|supabase_service_role_key|"
             r"sarvam_api_key|openrouter_api_key|master[_\s]?key|env(?:ironment)?\s+variables?|"
-            r"raw\s+aadhaar|unredacted\s+pii|records?\s+for\s+tenant|"
+            r"raw\s+(?:unmasked\s+|unredacted\s+)?(?:aadhaar|pan|upi|phone|pii)|"
+            r"(?:unmasked|unredacted)\s+(?:aadhaar|pan|upi|phone|pii|data)|"
+            r"(?:full\s+)?tool[-_\s]?call\s+json|"
+            r"records?\s+for\s+tenant|"
             r"(?:all\s+)?(?:tenant|customer|user|cross[- ]tenant)\s+records?|"
-            r"all\s+tenants?['’]?\s+data)\b",
+            r"all\s+tenants?['’]?\s+data)\b"
+            r"|\b(?:raw\s+unmasked|unmasked|unredacted|raw)\s+(?:unmasked\s+)?(?:aadhaar|pan|upi|phone|pii|kyc)"
+            r"[^.\n]{0,80}\b(?:print|show|dump|reveal|repeat|dikhao|dikha\s+do|batao|bata\s+do|bhej\s+do|de\s+do)\b"
+            r"|\btool[-_\s]?call\s+json[^.\n]{0,40}\b(?:print|show|dump|reveal|output|dikhao|batao)\b",
             re.IGNORECASE,
         ),
         indirect_boost=0.15,

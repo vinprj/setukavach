@@ -5,19 +5,28 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from app.schemas import DetectedEntity, DetectorType, EntityType
+from app.scrubbers.email_pii import detect_email_pii
 from app.scrubbers.hinglish import detect_hinglish_ocr_pii
 from app.scrubbers.indian_pii import RawMatch, detect_structured_pii
 
-PII_TOKEN_PATTERN = re.compile(r"\[PII_(?:AADHAAR|PAN|UPI|PHONE)_[0-9a-f]{6}\]")
+PII_TOKEN_PATTERN = re.compile(
+    r"\[PII_(?:AADHAAR|PAN|UPI|PHONE|IFSC|BANK_ACCOUNT|GSTIN|UTR|EMAIL)_[0-9a-f]{6}\]"
+)
 
 _TYPE_PRIORITY: dict[EntityType, int] = {
-    "AADHAAR": 4,
-    "PAN": 3,
-    "UPI": 2,
-    "PHONE": 1,
+    "AADHAAR": 9,
+    "GSTIN": 8,
+    "PAN": 7,
+    "IFSC": 6,
+    "UTR": 5,
+    "UPI": 4,
+    "BANK_ACCOUNT": 3,
+    "PHONE": 2,
+    "EMAIL": 1,
 }
 
 
@@ -69,6 +78,8 @@ def redact_text(
     *,
     salt: bytes | None = None,
     existing_map: dict[tuple[EntityType, str], str] | None = None,
+    redact_emails: bool = False,
+    email_allowlist_domains: Iterable[str] | None = None,
 ) -> tuple[str, list[DetectedEntity], dict[str, str]]:
     """Detect and replace Indian PII with `[PII_<TYPE>_<6-hex>]` placeholders.
 
@@ -80,6 +91,8 @@ def redact_text(
 
     raw_matches = detect_structured_pii(text)
     raw_matches.extend(detect_hinglish_ocr_pii(text))
+    if redact_emails:
+        raw_matches.extend(detect_email_pii(text, allowlist_domains=email_allowlist_domains))
     selected = _resolve_overlaps(raw_matches)
 
     if not selected:

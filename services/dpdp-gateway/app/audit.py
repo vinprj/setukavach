@@ -1,6 +1,8 @@
-"""Metadata-only audit log ring buffer (with optional Redis list persistence).
+"""Audit log ring buffer (with optional Redis list persistence).
 
-NEVER stores raw PII, prompts, or responses — only counts, flags, timings, and actions.
+Stores metadata (counts, flags, timings, actions) and, only when explicitly
+opted in via AUDIT_STORE_REDACTED_PROMPTS, a truncated already-redacted prompt preview.
+NEVER stores raw detected PII, API keys, or responses.
 """
 
 from __future__ import annotations
@@ -19,10 +21,29 @@ _AUDIT_REDIS_KEY = "dpdp:audit:events"
 
 
 class AuditStore:
-    def __init__(self, max_events: int = 500, redis_client: Redis[Any] | None = None) -> None:
+    def __init__(
+        self,
+        max_events: int = 500,
+        redis_client: Redis[Any] | None = None,
+        *,
+        store_redacted_prompts: bool = False,
+        max_prompt_chars: int = 500,
+    ) -> None:
         self.max_events = max_events
         self._buffer: deque[AuditEvent] = deque(maxlen=max_events)
         self._redis = redis_client
+        self.store_redacted_prompts = store_redacted_prompts
+        self.max_prompt_chars = max(64, max_prompt_chars)
+
+    def _sanitize_preview(self, text: str | None) -> str | None:
+        if not self.store_redacted_prompts or not text:
+            return None
+        cleaned = " ".join(text.strip().split())
+        if not cleaned:
+            return None
+        if len(cleaned) <= self.max_prompt_chars:
+            return cleaned
+        return cleaned[: self.max_prompt_chars - 1].rstrip() + "…"
 
     def record_sync(
         self,
@@ -36,8 +57,11 @@ class AuditStore:
         provider: str,
         latency_ms: float,
         action: AuditAction,
+        redacted_prompt: str | None = None,
+        redacted_response: str | None = None,
+        matched_rules: list[str] | None = None,
     ) -> AuditEvent:
-        """Create and append a metadata-only AuditEvent to the ring buffer."""
+        """Create and append an AuditEvent to the ring buffer."""
         event = AuditEvent(
             id=f"aud_{uuid.uuid4().hex[:12]}",
             ts=datetime.now(UTC).isoformat(),
@@ -50,6 +74,9 @@ class AuditStore:
             provider=provider,
             latency_ms=round(float(latency_ms), 3),
             action=action,
+            redacted_prompt=self._sanitize_preview(redacted_prompt),
+            redacted_response=self._sanitize_preview(redacted_response),
+            matched_rules=list(matched_rules) if matched_rules else [],
         )
         self._buffer.appendleft(event)
         return event
@@ -66,6 +93,9 @@ class AuditStore:
         provider: str,
         latency_ms: float,
         action: AuditAction,
+        redacted_prompt: str | None = None,
+        redacted_response: str | None = None,
+        matched_rules: list[str] | None = None,
     ) -> AuditEvent:
         event = self.record_sync(
             tenant_id=tenant_id,
@@ -77,6 +107,9 @@ class AuditStore:
             provider=provider,
             latency_ms=latency_ms,
             action=action,
+            redacted_prompt=redacted_prompt,
+            redacted_response=redacted_response,
+            matched_rules=matched_rules,
         )
         if self._redis is not None:
             try:

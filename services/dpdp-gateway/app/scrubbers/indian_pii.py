@@ -213,9 +213,34 @@ _AADHAAR_RE = re.compile(
     r"(?<!\d)(\d{4}[ \t\u00a0\-]*\d{4}[ \t\u00a0\-]*\d{4})(?!\d)"
 )
 _AADHAAR_KEYWORD_RE = re.compile(
-    r"\b(?:aadhaar|aadhar|adhar|aadar|uid|uidai)\b|आधार", re.IGNORECASE
+    r"\b(?:aadhaar|aadhar|adhar|aadar|uid|uidai|kyc|ekyc|e-kyc)\b|आधार", re.IGNORECASE
+)
+_IFSC_RE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{4}0[A-Za-z0-9]{6})(?![A-Za-z0-9])")
+_IFSC_KEYWORD_RE = re.compile(r"\b(?:ifsc|neft|rtgs|imps|bank|branch)\b", re.IGNORECASE)
+_BANK_ACCOUNT_RE = re.compile(
+    r"(?<![\dA-Za-z\-])(\d{4}[ \t\-]\d{4}[ \t\-]\d{4}[ \t\-]\d{1,6}|\d{9,18})(?![\dA-Za-z\-])"
+)
+_BANK_ACCOUNT_KEYWORD_RE = re.compile(
+    r"\b(?:bank\s*account|bank\s*a/?c|account\s*(?:no\.?|num(?:ber)?|id)?|acct\s*(?:no\.?)?|a/c|khata|ifsc|neft|rtgs|imps|transfer)\b|खाता|बैंक",
+    re.IGNORECASE,
+)
+_UTR_KEYWORD_RE = re.compile(
+    r"\b(?:utr|rrn|upi\s*ref(?:erence)?|bank\s*ref(?:erence)?|payment\s*ref(?:erence)?|txn\s*ref(?:erence)?)\b",
+    re.IGNORECASE,
+)
+# Covers 12-22 digit UPI/IMPS UTRs (compact or space/hyphen grouped) and 16-22 char NEFT/RTGS UTRs.
+_UTR_NUMERIC_RE = re.compile(
+    r"(?<![A-Za-z0-9\-])(\d{4}(?:[ \t\-]\d{4}){2}(?:[ \t\-]\d{1,6})?|\d{12,22})(?![A-Za-z0-9\-])"
+)
+_UTR_ALPHA_RE = re.compile(
+    r"(?<![A-Za-z0-9\-])([A-Za-z]{4}[A-Za-z0-9]{12,18})(?![A-Za-z0-9\-])"
 )
 _PAN_RE = re.compile(r"(?<![A-Za-z0-9])([A-Z]{5}[0-9]{4}[A-Z])(?![A-Za-z0-9])")
+# Standard 15-character Indian GSTIN: 2-digit state code + 10-char PAN + entity code + 'Z' + check char.
+_GSTIN_RE = re.compile(
+    r"(?<![A-Za-z0-9])((?:0[1-9]|[1-2][0-9]|3[0-8]|97|99)[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z])(?![A-Za-z0-9])"
+)
+_GSTIN_KEYWORD_RE = re.compile(r"\b(?:gstin|gst\s*(?:no\.?|num(?:ber)?|id)?)\b|जीएसटी", re.IGNORECASE)
 _UPI_RE = re.compile(
     r"(?<![A-Za-z0-9._%+\-])([A-Za-z0-9][A-Za-z0-9._\-]{1,63})@([A-Za-z][A-Za-z0-9]{1,31})(?![A-Za-z0-9\-_])(?!\.[A-Za-z0-9])"
 )
@@ -311,17 +336,17 @@ def detect_structured_pii(text: str) -> list[RawMatch]:
     norm = normalize_digits(text)
     matches: list[RawMatch] = []
 
-    # 1. Aadhaar (12 digits with exact Verhoeff checksum)
+    # 1. Aadhaar (12 digits with exact Verhoeff checksum, plus keyword-anchored KYC/Aadhaar fallback)
     for m in _AADHAAR_RE.finditer(norm):
         raw_span = text[m.start() : m.end()]
         digits = re.sub(r"\D", "", m.group(1))
         if len(digits) != 12:
             continue
-        has_kw = _has_keyword_near(norm, m.start(), m.end(), _AADHAAR_KEYWORD_RE)
-        # UIDAI Aadhaar numbers begin with 2-9; allow 0/1 only with explicit keyword + Verhoeff.
-        if digits[0] in {"0", "1"} and not has_kw:
-            continue
+        has_kw = _has_keyword_near(norm, m.start(), m.end(), _AADHAAR_KEYWORD_RE, window=45)
         if verhoeff_checksum_valid(digits):
+            # UIDAI Aadhaar numbers begin with 2-9; allow 0/1 only with explicit keyword + Verhoeff.
+            if digits[0] in {"0", "1"} and not has_kw:
+                continue
             matches.append(
                 RawMatch(
                     entity_type="AADHAAR",
@@ -333,8 +358,125 @@ def detect_structured_pii(text: str) -> list[RawMatch]:
                     canonical_value=digits,
                 )
             )
+        elif has_kw:
+            # Catch typos or synthetic 12-digit IDs explicitly labeled with KYC/Aadhaar context.
+            matches.append(
+                RawMatch(
+                    entity_type="AADHAAR",
+                    start=m.start(),
+                    end=m.end(),
+                    confidence=0.85,
+                    detector="hinglish",
+                    raw_value=raw_span,
+                    canonical_value=digits,
+                )
+            )
 
-    # 2. PAN ([A-Z]{5}[0-9]{4}[A-Z])
+    # 2. IFSC codes (Indian bank branch identifiers: 4 letters + '0' + 6 alphanumeric)
+    for m in _IFSC_RE.finditer(norm):
+        raw_span = text[m.start() : m.end()]
+        code = m.group(1)
+        is_upper = code[:4].isupper()
+        has_kw = _has_keyword_near(norm, m.start(), m.end(), _IFSC_KEYWORD_RE, window=40)
+        if not is_upper and not has_kw:
+            continue
+        matches.append(
+            RawMatch(
+                entity_type="IFSC",
+                start=m.start(),
+                end=m.end(),
+                confidence=0.98 if is_upper else 0.90,
+                detector="regex",
+                raw_value=raw_span,
+                canonical_value=code.upper(),
+            )
+        )
+
+    # 4. UTR / RRN transaction references (strictly keyword-anchored)
+    for m in _UTR_NUMERIC_RE.finditer(norm):
+        raw_span = text[m.start() : m.end()]
+        digits = re.sub(r"\D", "", m.group(1))
+        if not (12 <= len(digits) <= 22):
+            continue
+        if not _has_keyword_near(norm, m.start(), m.end(), _UTR_KEYWORD_RE, window=45):
+            continue
+        matches.append(
+            RawMatch(
+                entity_type="UTR",
+                start=m.start(),
+                end=m.end(),
+                confidence=0.96,
+                detector="regex",
+                raw_value=raw_span,
+                canonical_value=digits,
+            )
+        )
+
+    for m in _UTR_ALPHA_RE.finditer(norm):
+        raw_span = text[m.start() : m.end()]
+        code = m.group(1)
+        if not any(ch.isdigit() for ch in code):
+            continue
+        if not _has_keyword_near(norm, m.start(), m.end(), _UTR_KEYWORD_RE, window=45):
+            continue
+        matches.append(
+            RawMatch(
+                entity_type="UTR",
+                start=m.start(),
+                end=m.end(),
+                confidence=0.96,
+                detector="regex",
+                raw_value=raw_span,
+                canonical_value=code.upper(),
+            )
+        )
+
+    # 5. Bank account numbers (9-18 digits, strictly anchored near banking/transfer keywords)
+    for m in _BANK_ACCOUNT_RE.finditer(norm):
+        raw_span = text[m.start() : m.end()]
+        digits = re.sub(r"\D", "", m.group(1))
+        if not (9 <= len(digits) <= 18):
+            continue
+        # Require explicit banking context within a reasonable window to avoid order/SKU IDs.
+        if not _has_keyword_near(norm, m.start(), m.end(), _BANK_ACCOUNT_KEYWORD_RE, window=45):
+            continue
+        # Skip if immediately preceded by an obvious reference tag like "ORD-", "INV-", "AWB-", "SKU".
+        prefix_ctx = norm[max(0, m.start() - 12) : m.start()]
+        if re.search(r"\b(?:ord|order|inv|invoice|txn|awb|tkt|sku|ref)\s*[:#\-]?\s*$", prefix_ctx, re.IGNORECASE):
+            continue
+        matches.append(
+            RawMatch(
+                entity_type="BANK_ACCOUNT",
+                start=m.start(),
+                end=m.end(),
+                confidence=0.95,
+                detector="regex",
+                raw_value=raw_span,
+                canonical_value=digits,
+            )
+        )
+
+    # 2. GSTIN (15-character Indian tax ID embedding PAN)
+    for m in _GSTIN_RE.finditer(norm):
+        raw_span = text[m.start() : m.end()]
+        code = m.group(1)
+        is_upper = code.isupper()
+        has_kw = _has_keyword_near(norm, m.start(), m.end(), _GSTIN_KEYWORD_RE, window=40)
+        if not is_upper and not has_kw:
+            continue
+        matches.append(
+            RawMatch(
+                entity_type="GSTIN",
+                start=m.start(),
+                end=m.end(),
+                confidence=0.99 if is_upper else 0.91,
+                detector="regex",
+                raw_value=raw_span,
+                canonical_value=code.upper(),
+            )
+        )
+
+    # 3. PAN ([A-Z]{5}[0-9]{4}[A-Z])
     for m in _PAN_RE.finditer(norm):
         raw_span = text[m.start() : m.end()]
         pan_canon = m.group(1).upper()
