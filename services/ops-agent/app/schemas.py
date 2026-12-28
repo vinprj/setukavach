@@ -7,7 +7,12 @@ from pydantic import BaseModel, Field
 UserRole = Literal["agent", "approver"]
 RiskTier = Literal["low", "medium", "high"]
 RunStatus = Literal["running", "interrupted", "completed", "blocked", "rejected", "error"]
-WriteToolName = Literal["approve_refund", "update_bank_upi", "flag_fraud"]
+WriteToolName = Literal[
+    "approve_refund",
+    "update_bank_upi",
+    "flag_fraud",
+    "process_erasure_request",
+]
 Decision = Literal["approve", "reject"]
 
 
@@ -98,3 +103,19 @@ class RunResponse(BaseModel):
     decided_by: str | None = None
     decision: Decision | None = None
     decision_comment: str | None = None
+
+
+class ChatPrepareRequest(BaseModel):
+    message: str
+    tenant_id: str | None = None
+    recent_messages: list[str] = Field(default_factory=list)
+
+
+class ChatPrepareResponse(BaseModel):
+    blocked: bool = False
+    matched_rules: list[str] = Field(default_factory=list)
+    tool_events: list[dict[str, Any]] = Field(default_factory=list)
+    created_ticket: dict[str, Any] | None = None
+    pending_run: dict[str, Any] | None = None
+    policy_chunks: list[dict[str, Any]] = Field(default_factory=list)
+    system_addendum: str = ""

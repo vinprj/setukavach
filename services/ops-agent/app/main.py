@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
 
+from app.chat_tools import prepare_chat_turn
 from app.config import get_settings
 from app.db import get_store
 from app.gateway_client import GatewayError, get_gateway_client
@@ -18,6 +19,8 @@ from app.graph import get_runner
 from app.mcp_server import create_mcp_server
 from app.policy import PolicyDeniedError
 from app.schemas import (
+    ChatPrepareRequest,
+    ChatPrepareResponse,
     CreateRunRequest,
     HealthResponse,
     RequestContext,
@@ -242,6 +245,20 @@ def create_app() -> FastAPI:
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/v1/chat/prepare", response_model=ChatPrepareResponse)
+    async def chat_prepare_endpoint(
+        body: ChatPrepareRequest,
+        ctx: RequestContext = Depends(get_request_context),
+    ) -> ChatPrepareResponse:
+        resolved_tenant = resolve_tenant_id(ctx, body.tenant_id)
+        scoped_ctx = ctx.model_copy(update={"tenant_id": resolved_tenant})
+        result = await prepare_chat_turn(
+            scoped_ctx,
+            body.message,
+            recent_messages=body.recent_messages,
+        )
+        return ChatPrepareResponse.model_validate(result)
 
     @app.get("/v1/evals/latest")
     async def get_latest_evals() -> dict[str, Any]:

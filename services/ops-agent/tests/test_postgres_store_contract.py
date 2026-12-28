@@ -106,3 +106,26 @@ def test_postgres_store_flag_fraud_matches_sql_schema_and_sets_approver_role():
     assert "status = 'held'" in sql_text
     assert "payout_status = 'on_hold'" in sql_text
     assert "kyc_status = 'mismatch'" in sql_text
+
+
+def test_postgres_store_hydrates_decision_from_trace_when_sql_actor_is_null():
+    row = {
+        "run_id": "run_abc123",
+        "status": "completed",
+        "decided_by": None,
+        "decision": None,
+        "trace": [
+            {
+                "step": "hitl_gate",
+                "status": "ok",
+                "summary": (
+                    "HITL decision='approve' received from 'usr_acme_approver_01' "
+                    "(role='approver')."
+                ),
+                "data": {"decision": "approve", "role": "approver"},
+            }
+        ],
+    }
+    hydrated = PostgresStore._hydrate_decision_from_trace(row)
+    assert hydrated["decision"] == "approve"
+    assert hydrated["decided_by"] == "usr_acme_approver_01"

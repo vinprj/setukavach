@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import uuid
@@ -11,7 +12,11 @@ from langgraph.types import Command, interrupt
 
 from app.config import get_settings
 from app.db import get_store, utc_now_iso
-from app.gateway_client import PromptInjectionBlockedError, get_gateway_client
+from app.gateway_client import (
+    PromptInjectionBlockedError,
+    _mock_plan_response,
+    get_gateway_client,
+)
 from app.policy import (
     PolicyDeniedError,
     assert_can_decide,
@@ -358,7 +363,16 @@ async def reason_and_plan_node(state: OpsGraphState) -> dict[str, Any]:
     if choices:
         content = str(choices[0].get("message", {}).get("content", ""))
 
+    # When dpdp-gateway is running LLM_PROVIDER=mock, it returns prose instead of planner JSON.
+    # Reuse the deterministic mock planner so HITL approvals work in zero-key live demos too.
     plan = _parse_planner_json(content)
+    if (
+        plan.get("proposed_action") is None
+        and content.startswith("Verified redacted context successfully.")
+    ):
+        mock_completion = _mock_plan_response(messages)
+        mock_content = str(mock_completion["choices"][0]["message"]["content"])
+        plan = _parse_planner_json(mock_content)
     proposed = plan.get("proposed_action")
     if isinstance(proposed, dict) and proposed.get("tool") in WRITE_TOOL_DISPATCH:
         args = dict(proposed.get("args") or {})
@@ -387,6 +401,13 @@ async def reason_and_plan_node(state: OpsGraphState) -> dict[str, Any]:
             args.setdefault("order_id", order.get("id") or ticket.get("order_id"))
             args.setdefault("customer_id", ticket.get("customer_id"))
             args.setdefault("reason", "Suspected unauthorized activity.")
+        elif proposed["tool"] == "process_erasure_request":
+            if not args.get("ticket_id"):
+                args["ticket_id"] = ticket.get("id") or state.get("ticket_id")
+            args.setdefault(
+                "reason",
+                "DPDP erasure request pending statutory GST/tax retention review.",
+            )
         proposed = {
             "tool": proposed["tool"],
             "args": args,
@@ -512,6 +533,13 @@ async def execute_write_node(state: OpsGraphState) -> dict[str, Any]:
     decided_role = state.get("decided_role") or "agent"
 
     if decision != "approve":
+        if pending.tool == "process_erasure_request" and pending.args.get("ticket_id"):
+            with contextlib.suppress(KeyError):
+                get_store().update_ticket_status(
+                    tenant_id=state["tenant_id"],
+                    ticket_id=str(pending.args["ticket_id"]),
+                    status="erasure_rejected",
+                )
         trace = _append_trace(
             state,
             "execute_write",

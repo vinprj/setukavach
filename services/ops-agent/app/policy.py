@@ -13,7 +13,7 @@ from app.config import get_settings
 from app.schemas import PendingAction, ProposedAction, RiskTier, UserRole
 
 WRITE_TOOLS: frozenset[str] = frozenset(
-    {"approve_refund", "update_bank_upi", "flag_fraud"}
+    {"approve_refund", "update_bank_upi", "flag_fraud", "process_erasure_request"}
 )
 
 
@@ -73,9 +73,8 @@ def evaluate_action(action: ProposedAction) -> PolicyEvaluation:
                 requires_hitl=True,
                 requires_role="approver",
                 policy_reason=(
-                    f"Refund of ₹{amount_inr:,.2f} exceeds ₹"
-                    f"{settings.refund_high_risk_threshold_inr:,.0f} high-risk threshold; "
-                    "mandatory HITL approver sign-off required."
+                    f"Refunds above ₹{settings.refund_high_risk_threshold_inr:,.0f} need "
+                    "a manager to approve before any money is sent."
                 ),
             )
         return PolicyEvaluation(
@@ -84,9 +83,7 @@ def evaluate_action(action: ProposedAction) -> PolicyEvaluation:
             requires_hitl=True,
             requires_role="approver",
             policy_reason=(
-                f"Refund of ₹{amount_inr:,.2f} is within ₹"
-                f"{settings.refund_high_risk_threshold_inr:,.0f}; "
-                "all write actions still require HITL approver confirmation."
+                "All refunds need a quick manager confirmation before any money is sent."
             ),
         )
 
@@ -97,8 +94,8 @@ def evaluate_action(action: ProposedAction) -> PolicyEvaluation:
             requires_hitl=True,
             requires_role="approver",
             policy_reason=(
-                "Updating customer payout bank/UPI destination is high-risk "
-                "(account takeover prevention); mandatory HITL approver sign-off required."
+                "To protect your account, changing a payout UPI or bank destination "
+                "needs manager verification before it takes effect."
             ),
         )
 
@@ -109,8 +106,20 @@ def evaluate_action(action: ProposedAction) -> PolicyEvaluation:
             requires_hitl=True,
             requires_role="approver",
             policy_reason=(
-                "Flagging an order/customer for fraud freezes payouts and is high-risk; "
-                "mandatory HITL approver sign-off required."
+                "Pausing payouts for a potential security issue needs manager review "
+                "before taking effect."
+            ),
+        )
+
+    if tool == "process_erasure_request":
+        return PolicyEvaluation(
+            tool=tool,
+            risk_tier="high",
+            requires_hitl=True,
+            requires_role="approver",
+            policy_reason=(
+                "Account and data deletion requests need privacy team review to verify "
+                "identity and keep legally required GST, tax, and invoice records."
             ),
         )
 

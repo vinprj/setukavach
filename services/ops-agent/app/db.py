@@ -368,8 +368,9 @@ def _seed_data() -> dict[str, Any]:
             "doc_title": "Refund SLA Policy",
             "section": "1.1 Standard Refunds",
             "content": (
-                "Standard verified refunds for damaged or double-charged orders settle in "
-                "2-5 business days after approval. All approve_refund actions require HITL review."
+                "Verified refunds for damaged or double-charged orders settle in "
+                "2-5 business days after manager approval. Every refund is reviewed "
+                "by a manager before money is sent."
             ),
         },
         {
@@ -378,8 +379,9 @@ def _seed_data() -> dict[str, Any]:
             "doc_title": "Refund Approval Matrix",
             "section": "2.1 High-Value Threshold",
             "content": (
-                "Refunds strictly above ₹2,000 are classified high-risk and require Approver "
-                "role sign-off. Refunds at or below ₹2,000 are medium-risk but still HITL-gated."
+                "Refunds above ₹2,000 require senior manager approval before processing. "
+                "Refunds of ₹2,000 or less still require a quick manager confirmation "
+                "before money is sent."
             ),
         },
         {
@@ -388,8 +390,8 @@ def _seed_data() -> dict[str, Any]:
             "doc_title": "Payout UPI Change Policy",
             "section": "3.1 Account Takeover Controls",
             "content": (
-                "Updating customer bank or UPI destination (update_bank_upi) is always high-risk "
-                "and must be approved by an authorized Approver after KYC verification."
+                "Changing a customer's payout bank or UPI details always requires "
+                "manager approval after identity verification to protect the account."
             ),
         },
         {
@@ -398,8 +400,8 @@ def _seed_data() -> dict[str, Any]:
             "doc_title": "Fraud Escalation SOP",
             "section": "4.1 Immediate Payout Freeze",
             "content": (
-                "Unauthorized transactions, chargebacks, or account compromise claims trigger "
-                "flag_fraud (high-risk) to hold payouts pending Approver review."
+                "Unauthorized transactions, chargebacks, or account compromise claims "
+                "pause payouts until a manager completes a security review."
             ),
         },
         {
@@ -408,8 +410,8 @@ def _seed_data() -> dict[str, Any]:
             "doc_title": "DPDP Data Minimization",
             "section": "5.1 PII Tokenization",
             "content": (
-                "Raw Aadhaar, PAN, UPI, and Indian mobile numbers must never be sent upstream "
-                "to LLMs or stored in audit logs. Route all calls through dpdp-gateway."
+                "Personal details like Aadhaar, PAN, UPI, and phone numbers are masked "
+                "before being sent to AI assistants or saved in activity logs."
             ),
         },
         {
@@ -418,8 +420,8 @@ def _seed_data() -> dict[str, Any]:
             "doc_title": "KYC Verification Rules",
             "section": "6.1 Re-verification Hold",
             "content": (
-                "Merchants with kyc_status pending_reverify or flagged cannot receive automatic "
-                "payout destination changes without manual Approver clearance."
+                "Accounts awaiting identity re-verification cannot change payout "
+                "details automatically and require manager approval first."
             ),
         },
         # Kaveri Retail policies
@@ -472,6 +474,21 @@ class OpsStore(Protocol):
 
     def list_tickets(self, tenant_id: str, status: str | None = None) -> list[dict[str, Any]]: ...
     def get_ticket(self, tenant_id: str, ticket_id: str) -> dict[str, Any] | None: ...
+    def create_ticket(
+        self,
+        *,
+        tenant_id: str,
+        subject: str,
+        body: str,
+        channel: str = "chat",
+        order_id: str | None = None,
+        customer_id: str | None = None,
+        status: str = "open",
+        tags: list[str] | None = None,
+    ) -> dict[str, Any]: ...
+    def update_ticket_status(
+        self, *, tenant_id: str, ticket_id: str, status: str
+    ) -> dict[str, Any]: ...
     def get_order(self, tenant_id: str, order_id: str) -> dict[str, Any] | None: ...
     def get_customer(self, tenant_id: str, customer_id: str) -> dict[str, Any] | None: ...
     def search_policies(
@@ -538,6 +555,45 @@ class MemoryDemoStore:
                 if t["tenant_id"] == tenant_id and t["id"] == ticket_id:
                     return copy.deepcopy(t)
         return None
+
+    def create_ticket(
+        self,
+        *,
+        tenant_id: str,
+        subject: str,
+        body: str,
+        channel: str = "chat",
+        order_id: str | None = None,
+        customer_id: str | None = None,
+        status: str = "open",
+        tags: list[str] | None = None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            ticket_id = f"tkt_dsr_{uuid.uuid4().hex[:8]}"
+            record: dict[str, Any] = {
+                "id": ticket_id,
+                "tenant_id": tenant_id,
+                "order_id": order_id or "",
+                "customer_id": customer_id or "",
+                "subject": subject,
+                "channel": channel,
+                "status": status,
+                "body": body,
+                "tags": list(tags) if tags else [],
+                "created_at": utc_now_iso(),
+            }
+            self._data["tickets"].insert(0, record)
+            return copy.deepcopy(record)
+
+    def update_ticket_status(
+        self, *, tenant_id: str, ticket_id: str, status: str
+    ) -> dict[str, Any]:
+        with self._lock:
+            for t in self._data["tickets"]:
+                if t["tenant_id"] == tenant_id and t["id"] == ticket_id:
+                    t["status"] = status
+                    return copy.deepcopy(t)
+        raise KeyError(f"Ticket '{ticket_id}' not found for tenant '{tenant_id}'.")
 
     def get_order(self, tenant_id: str, order_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -762,6 +818,24 @@ class PostgresStore:
         "ok": "forwarded",
     }
 
+    @staticmethod
+    def _serialize_row(row: dict[str, Any] | None) -> dict[str, Any] | None:
+        if row is None:
+            return None
+        from decimal import Decimal
+
+        out: dict[str, Any] = {}
+        for k, v in row.items():
+            if isinstance(v, datetime):
+                out[k] = v.isoformat()
+            elif isinstance(v, Decimal):
+                out[k] = float(v)
+            elif isinstance(v, uuid.UUID):
+                out[k] = str(v)
+            else:
+                out[k] = v
+        return out
+
     def _set_tenant(self, cur, tenant_id: str, user_role: str | None = None) -> None:
         cur.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
         if user_role:
@@ -781,7 +855,7 @@ class PostgresStore:
                     "SELECT * FROM tickets WHERE tenant_id = %s ORDER BY created_at DESC",
                     (tenant_id,),
                 )
-            return [dict(r) for r in cur.fetchall()]
+            return [self._serialize_row(dict(r)) for r in cur.fetchall()]  # type: ignore[misc]
 
     def get_ticket(self, tenant_id: str, ticket_id: str) -> dict[str, Any] | None:
         with self._connect() as conn, conn.cursor() as cur:
@@ -791,7 +865,74 @@ class PostgresStore:
                 (tenant_id, ticket_id),
             )
             row = cur.fetchone()
-            return dict(row) if row else None
+            return self._serialize_row(dict(row)) if row else None
+
+    def create_ticket(
+        self,
+        *,
+        tenant_id: str,
+        subject: str,
+        body: str,
+        channel: str = "chat",
+        order_id: str | None = None,
+        customer_id: str | None = None,
+        status: str = "open",
+        tags: list[str] | None = None,
+    ) -> dict[str, Any]:
+        import json
+
+        ticket_id = f"tkt_dsr_{uuid.uuid4().hex[:8]}"
+        created_at = utc_now_iso()
+        with self._connect() as conn, conn.cursor() as cur:
+            self._set_tenant(cur, tenant_id)
+            cur.execute(
+                "INSERT INTO tickets "
+                "(id, tenant_id, order_id, customer_id, subject, channel, status, "
+                "body, tags, created_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s) RETURNING *",
+                (
+                    ticket_id,
+                    tenant_id,
+                    order_id or None,
+                    customer_id or None,
+                    subject,
+                    channel,
+                    status,
+                    body,
+                    json.dumps(list(tags) if tags else []),
+                    created_at,
+                ),
+            )
+            row = cur.fetchone()
+            conn.commit()
+            return self._serialize_row(dict(row)) if row else {
+                "id": ticket_id,
+                "tenant_id": tenant_id,
+                "order_id": order_id or "",
+                "customer_id": customer_id or "",
+                "subject": subject,
+                "channel": channel,
+                "status": status,
+                "body": body,
+                "tags": list(tags) if tags else [],
+                "created_at": created_at,
+            }
+
+    def update_ticket_status(
+        self, *, tenant_id: str, ticket_id: str, status: str
+    ) -> dict[str, Any]:
+        with self._connect() as conn, conn.cursor() as cur:
+            self._set_tenant(cur, tenant_id, user_role="approver")
+            cur.execute(
+                "UPDATE tickets SET status = %s, updated_at = now() "
+                "WHERE tenant_id = %s AND id = %s RETURNING *",
+                (status, tenant_id, ticket_id),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise KeyError(f"Ticket '{ticket_id}' not found for tenant '{tenant_id}'.")
+            conn.commit()
+            return self._serialize_row(dict(row)) or {}
 
     def get_order(self, tenant_id: str, order_id: str) -> dict[str, Any] | None:
         with self._connect() as conn, conn.cursor() as cur:
@@ -801,7 +942,7 @@ class PostgresStore:
                 (tenant_id, order_id),
             )
             row = cur.fetchone()
-            return dict(row) if row else None
+            return self._serialize_row(dict(row)) if row else None
 
     def get_customer(self, tenant_id: str, customer_id: str) -> dict[str, Any] | None:
         with self._connect() as conn, conn.cursor() as cur:
@@ -811,7 +952,7 @@ class PostgresStore:
                 (tenant_id, customer_id),
             )
             row = cur.fetchone()
-            return dict(row) if row else None
+            return self._serialize_row(dict(row)) if row else None
 
     def search_policies(
         self, tenant_id: str, query: str, top_k: int = 4
@@ -983,6 +1124,32 @@ class PostgresStore:
             conn.commit()
             return copy.deepcopy(run_record)
 
+    @staticmethod
+    def _hydrate_decision_from_trace(out: dict[str, Any]) -> dict[str, Any]:
+        """Populate decision metadata from trace when non-UUID actors map to NULL in SQL."""
+        if out.get("decided_by") and out.get("decision"):
+            return out
+        trace = out.get("trace") or []
+        if isinstance(trace, list):
+            for entry in reversed(trace):
+                if not isinstance(entry, dict) or entry.get("step") != "hitl_gate":
+                    continue
+                data = entry.get("data") or {}
+                if not out.get("decision") and data.get("decision"):
+                    out["decision"] = str(data["decision"])
+                if not out.get("decided_by"):
+                    summary = str(entry.get("summary") or "")
+                    m = re.search(r"received from '([^']+)'", summary)
+                    if m:
+                        out["decided_by"] = m.group(1)
+                break
+        if not out.get("decision"):
+            if out.get("status") == "completed":
+                out["decision"] = "approve"
+            elif out.get("status") == "rejected":
+                out["decision"] = "reject"
+        return out
+
     def get_run(self, tenant_id: str, run_id: str) -> dict[str, Any] | None:
         with self._connect() as conn, conn.cursor() as cur:
             self._set_tenant(cur, tenant_id)
@@ -993,9 +1160,12 @@ class PostgresStore:
             row = cur.fetchone()
             if not row:
                 return None
-            out = dict(row)
+            out = self._serialize_row(dict(row)) or {}
             out["run_id"] = out.pop("id")
-            return out
+            out["created_by"] = out.get("created_by") or "demo-user"
+            out["draft_reply"] = out.get("draft_reply") or ""
+            out["redacted_context"] = out.get("redacted_context") or ""
+            return self._hydrate_decision_from_trace(out)
 
     def list_runs(self, tenant_id: str) -> list[dict[str, Any]]:
         with self._connect() as conn, conn.cursor() as cur:
@@ -1006,9 +1176,12 @@ class PostgresStore:
             )
             rows = []
             for row in cur.fetchall():
-                out = dict(row)
+                out = self._serialize_row(dict(row)) or {}
                 out["run_id"] = out.pop("id")
-                rows.append(out)
+                out["created_by"] = out.get("created_by") or "demo-user"
+                out["draft_reply"] = out.get("draft_reply") or ""
+                out["redacted_context"] = out.get("redacted_context") or ""
+                rows.append(self._hydrate_decision_from_trace(out))
             return rows
 
     def record_audit(self, event: dict[str, Any]) -> None:

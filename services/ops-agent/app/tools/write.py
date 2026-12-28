@@ -156,8 +156,62 @@ def flag_fraud(
     return result
 
 
+def process_erasure_request(
+    tenant_id: str,
+    ticket_id: str,
+    reason: str,
+    *,
+    approval_token: str | None = None,
+) -> dict[str, Any]:
+    """Approve a DPDP erasure request with statutory GST/tax retention hold."""
+    args = {
+        "ticket_id": ticket_id,
+        "reason": reason,
+    }
+    _, approved_by = verify_approval_token(
+        approval_token,
+        tenant_id=tenant_id,
+        tool="process_erasure_request",
+        args=args,
+    )
+    store = get_store()
+    ticket = store.get_ticket(tenant_id, ticket_id)
+    if ticket is None:
+        raise PolicyDeniedError(
+            f"Tenant isolation check failed: ticket '{ticket_id}' "
+            f"not accessible to tenant '{tenant_id}'.",
+            details={"tenant_id": tenant_id, "ticket_id": ticket_id},
+        )
+    updated = store.update_ticket_status(
+        tenant_id=tenant_id,
+        ticket_id=ticket_id,
+        status="erasure_approved_retention_hold",
+    )
+    store.record_audit(
+        {
+            "tenant_id": tenant_id,
+            "endpoint": "tool:process_erasure_request",
+            "entity_counts": {},
+            "injection_blocked": False,
+            "risk_score": 0.9,
+            "provider": "ops-agent",
+            "latency_ms": 0.0,
+            "action": "hitl_approved",
+        }
+    )
+    return {
+        "ticket_id": updated["id"],
+        "tenant_id": tenant_id,
+        "status": updated["status"],
+        "retention_hold": "GST, tax, invoicing, and accounting records retained per law.",
+        "approved_by": approved_by,
+        "reason": reason,
+    }
+
+
 WRITE_TOOL_DISPATCH = {
     "approve_refund": approve_refund,
     "update_bank_upi": update_bank_upi,
     "flag_fraud": flag_fraud,
+    "process_erasure_request": process_erasure_request,
 }

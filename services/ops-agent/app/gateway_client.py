@@ -213,18 +213,54 @@ def _mock_plan_response(messages: list[dict[str, Any]]) -> dict[str, Any]:
     requested_upi = meta.get("requested_upi")
     order_risk = bool(meta.get("risk_flag"))
 
+    erasure_terms = (
+        "dpdp erasure",
+        "erasure request",
+        "retention review",
+        "account deletion",
+        "delete kar do",
+        "data delete",
+        "personal data turant delete",
+    )
     fraud_terms = ("fraud", "unauthorized", "chargeback", "hacked", "scam", "chori")
     refund_terms = ("refund", "return", "damaged", "double charge", "paise wapas", "wapas")
-    if any(k in combined for k in fraud_terms) or order_risk:
+    if any(k in combined for k in erasure_terms):
         plan = {
             "triage_summary": (
-                f"Potential fraud / unauthorized transaction reported on order {order_id}. "
-                "Recommending payout freeze via flag_fraud pending Approver review."
+                "Data deletion request received. Escalating to the privacy team and manager "
+                "with statutory GST, tax, and invoicing retention review."
+            ),
+            "draft_reply": (
+                "We have received your data deletion request and sent it to our privacy team "
+                "for review. After verifying your identity, eligible personal data will be "
+                "erased while GST, tax, invoicing, and accounting records stay retained "
+                "as required by law."
+            ),
+            "proposed_action": {
+                "tool": "process_erasure_request",
+                "args": {
+                    "ticket_id": meta.get("ticket_id") or "",
+                    "reason": (
+                        "Data deletion request requiring identity verification and "
+                        "statutory GST, tax, and invoicing retention review."
+                    ),
+                },
+                "rationale": (
+                    "Data deletion is permanent and subject to legal record-keeping rules, "
+                    "so a manager must review and approve it first."
+                ),
+            },
+        }
+    elif any(k in combined for k in fraud_terms) or order_risk:
+        plan = {
+            "triage_summary": (
+                f"Potential fraud or unauthorized transaction reported on order {order_id}. "
+                "Queued payout hold for manager security review."
             ),
             "draft_reply": (
                 f"Thank you for flagging this urgently. We have placed order {order_id} under "
-                "priority security review and requested an Approver to freeze settlement while "
-                "our risk team investigates. No raw KYC details are stored in this ticket log."
+                "priority security review and asked a manager to pause payouts while our team "
+                "investigates. No sensitive ID details are stored in this ticket log."
             ),
             "proposed_action": {
                 "tool": "flag_fraud",
@@ -235,7 +271,7 @@ def _mock_plan_response(messages: list[dict[str, Any]]) -> dict[str, Any]:
                         "Customer reported suspicious/unauthorized activity requiring payout hold."
                     ),
                 },
-                "rationale": "High-risk fraud indicator detected in ticket context.",
+                "rationale": "Possible unauthorized activity requires manager review.",
             },
         }
     elif any(
@@ -254,13 +290,13 @@ def _mock_plan_response(messages: list[dict[str, Any]]) -> dict[str, Any]:
         new_upi = requested_upi or "verified.payout@okhdfcbank"
         plan = {
             "triage_summary": (
-                f"Customer requested payout UPI update for customer {customer_id}. "
-                "Proposing update_bank_upi gated behind Approver HITL confirmation."
+                f"Customer requested a payout UPI update for customer {customer_id}. "
+                "Queued for manager approval after identity verification."
             ),
             "draft_reply": (
                 "We have received your request to update your payout UPI handle. "
-                "For account takeover protection, this change requires verification and "
-                "final sign-off from an authorized Approver before taking effect."
+                "To keep your account safe, a manager will review and approve this change "
+                "after verification before it takes effect."
             ),
             "proposed_action": {
                 "tool": "update_bank_upi",
@@ -269,20 +305,19 @@ def _mock_plan_response(messages: list[dict[str, Any]]) -> dict[str, Any]:
                     "new_upi_id": new_upi,
                     "reason": "Customer-requested payout UPI update following KYC check.",
                 },
-                "rationale": "Bank/UPI destination changes always require high-risk HITL approval.",
+                "rationale": "Bank and UPI changes always require manager approval.",
             },
         }
     elif any(k in combined for k in refund_terms):
         plan = {
             "triage_summary": (
                 f"Refund request for order {order_id} (₹{amount_inr:,.2f}). "
-                "Proposing approve_refund pending policy & HITL approval."
+                "Queued for manager approval."
             ),
             "draft_reply": (
-                f"We apologize for the issue with order {order_id}. We have verified the order "
-                f"and policy eligibility and queued a refund request for ₹{amount_inr:,.2f} "
-                "for Approver confirmation. Once approved, settlement typically completes "
-                "in 2–5 business days."
+                f"We apologize for the issue with order {order_id}. We have checked the order "
+                f"and queued a refund request for ₹{amount_inr:,.2f} for manager approval. "
+                "Once approved, settlement typically completes in 2–5 business days."
             ),
             "proposed_action": {
                 "tool": "approve_refund",
@@ -291,7 +326,7 @@ def _mock_plan_response(messages: list[dict[str, Any]]) -> dict[str, Any]:
                     "amount_inr": round(amount_inr, 2),
                     "reason": "Verified customer refund request per D2C/Fintech refund SLA policy.",
                 },
-                "rationale": "Eligible refund request queued for policy-gated HITL approval.",
+                "rationale": "Eligible refund request queued for manager approval.",
             },
         }
     else:
