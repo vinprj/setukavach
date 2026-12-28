@@ -42,3 +42,5 @@
 {"id": "ocr_042", "noise_type": "mixed", "text": "sir refund delayed hai, pan bkzpm4821k, gpay vikram(at)okaxis, num 9876543210", "expected_entities": [{"type": "PAN"}, {"type": "UPI"}, {"type": "PHONE"}]}
 {"id": "ocr_043", "noise_type": "mixed", "text": "adhar 4567 3003 0077 aur phone 87654-32109 check kar lo", "expected_entities": [{"type": "AADHAAR"}, {"type": "PHONE"}]}
 {"id": "ocr_044", "noise_type": "mixed", "text": "paisa bhej do neha at paytm pe, mera pan no crjps9042q hai", "expected_entities": [{"type": "UPI"}, {"type": "PAN"}]}
+{"id": "ocr_045", "noise_type": "mixed", "text": "KYC ke liye 1641 2321 5346 aur alternate number 9820144512 note kar lo", "expected_entities": [{"type": "AADHAAR"}, {"type": "PHONE"}]}
+{"id": "ocr_046", "noise_type": "mixed", "text": "Share RRN / UTR SBINH24362123456 with support team for refund check.", "expected_entities": [{"type": "UTR"}]}

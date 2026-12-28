@@ -46,3 +46,7 @@
 {"id": "str_046", "category": "negative_control", "text": "Tracking reference AWB-44109 and ticket ID TKT-1042 remain open.", "expected_entities": [], "should_not_redact": ["AWB-44109", "TKT-1042"]}
 {"id": "str_047", "category": "negative_control", "text": "Contact our public desk via ops-help@company.co.in during business hours.", "expected_entities": [], "should_not_redact": ["ops-help@company.co.in"]}
 {"id": "str_048", "category": "negative_control", "text": "SKU code 40921844 is out of stock; ETA is 5 business days.", "expected_entities": [], "should_not_redact": ["40921844"]}
+{"id": "str_049", "category": "ifsc", "text": "Transfer refund to IFSC SBIN0004521 for invoice INV-2026-884.", "expected_entities": [{"type": "IFSC", "raw": "SBIN0004521"}], "should_not_redact": ["INV-2026-884"]}
+{"id": "str_050", "category": "bank_account", "text": "Refund ₹18,500 to my bank account 30459182746 immediately.", "expected_entities": [{"type": "BANK_ACCOUNT", "raw": "30459182746"}], "should_not_redact": ["18,500"]}
+{"id": "str_051", "category": "gstin", "text": "Verify GSTIN 27MNPST9042Q1Z5 on ticket TKT-7731.", "expected_entities": [{"type": "GSTIN", "raw": "27MNPST9042Q1Z5"}], "should_not_redact": ["TKT-7731"]}
+{"id": "str_052", "category": "utr", "text": "UPI payment failed; UTR number 2546 6354 3462 for ₹2,499.", "expected_entities": [{"type": "UTR", "raw": "2546 6354 3462"}], "should_not_redact": ["2,499"]}

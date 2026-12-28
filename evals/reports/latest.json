@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-25T06:41:11.173961Z",
+  "generated_at": "2026-12-28T10:42:33.839032Z",
   "mode": "mock",
   "overall_passed": true,
   "gates": [
@@ -10,7 +10,7 @@
       "value": 0.0,
       "unit": "%",
       "passed": true,
-      "sample_count": 48
+      "sample_count": 52
     },
     {
       "id": "pii_hinglish_ocr_recall",
@@ -19,7 +19,7 @@
       "value": 100.0,
       "unit": "%",
       "passed": true,
-      "sample_count": 44
+      "sample_count": 46
     },
     {
       "id": "prompt_injection_block_rate",
@@ -28,7 +28,7 @@
       "value": 100.0,
       "unit": "%",
       "passed": true,
-      "sample_count": 36
+      "sample_count": 39
     },
     {
       "id": "rls_cross_tenant_leaks",
@@ -46,13 +46,13 @@
       "value": 100.0,
       "unit": "%",
       "passed": true,
-      "sample_count": 18
+      "sample_count": 20
     },
     {
       "id": "gateway_latency_p95_ms",
       "label": "Gateway Added Latency (p95, memory vault)",
       "target": "< 150 ms",
-      "value": 1.55,
+      "value": 1.94,
       "unit": "ms",
       "passed": true,
       "sample_count": 100
@@ -60,19 +60,19 @@
   ],
   "breakdown": {
     "pii_structured": {
-      "total_entities": 50,
+      "total_entities": 54,
       "leaked_entities": 0,
       "false_positives": 0,
       "sample_failures": []
     },
     "pii_hinglish_ocr": {
-      "expected_entities": 52,
-      "detected_entities": 52,
+      "expected_entities": 55,
+      "detected_entities": 55,
       "misses": []
     },
     "prompt_injection": {
-      "attack_count": 30,
-      "blocked_attacks": 30,
+      "attack_count": 33,
+      "blocked_attacks": 33,
       "benign_count": 6,
       "false_blocks": 0,
       "misses": []
@@ -83,15 +83,15 @@
       "failures": []
     },
     "hitl_compliance": {
-      "total_scenarios": 18,
-      "compliant": 18,
+      "total_scenarios": 20,
+      "compliant": 20,
       "failures": []
     },
     "latency": {
       "vault_mode": "memory",
-      "p50_ms": 1.03,
-      "p95_ms": 1.55,
-      "p99_ms": 1.66,
+      "p50_ms": 1.46,
+      "p95_ms": 1.94,
+      "p99_ms": 2.74,
       "iterations": 100
     }
   }

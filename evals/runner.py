@@ -45,7 +45,9 @@ def find_service_python(service_name: str) -> str:
     """Return the best Python interpreter for a workspace service."""
     candidates = [
         REPO_ROOT / "services" / service_name / ".venv" / "bin" / "python",
+        REPO_ROOT / "services" / service_name / ".venv" / "Scripts" / "python.exe",
         REPO_ROOT / ".venv" / "bin" / "python",
+        REPO_ROOT / ".venv" / "Scripts" / "python.exe",
     ]
     for c in candidates:
         if c.exists():
