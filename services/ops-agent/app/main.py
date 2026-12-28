@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from mcp.server.transport_security import TransportSecuritySettings
 
 from app.chat_tools import prepare_chat_turn
@@ -225,6 +225,45 @@ def create_app() -> FastAPI:
         if run is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found.")
         return run
+
+    @app.get("/v1/runs/{run_id}/stream")
+    async def stream_run_endpoint(
+        run_id: str,
+        tenant_id: str | None = Query(default=None),
+        ctx: RequestContext = Depends(get_request_context),
+    ) -> StreamingResponse:
+        """Stream Zero-PII agent handoffs and trace events via Server-Sent Events."""
+        resolved_tenant = resolve_tenant_id(ctx, tenant_id)
+        run = get_runner().get_run(tenant_id=resolved_tenant, run_id=run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found.")
+
+        async def _events():
+            payload = run.model_dump()
+            for handoff in payload.get("handoffs") or []:
+                yield f"data: {json.dumps({'kind': 'handoff', 'handoff': handoff})}\n\n"
+            for step in payload.get("trace") or []:
+                yield f"data: {json.dumps({'kind': 'trace', 'step': step})}\n\n"
+            yield (
+                "data: "
+                + json.dumps(
+                    {
+                        "kind": "snapshot",
+                        "run_id": payload["run_id"],
+                        "status": payload["status"],
+                        "active_agent": payload.get("active_agent"),
+                        "autonomy_decision": payload.get("autonomy_decision"),
+                    }
+                )
+                + "\n\n"
+            )
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(
+            _events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @app.post("/v1/runs/{run_id}/resume", response_model=RunResponse)
     async def resume_run_endpoint(

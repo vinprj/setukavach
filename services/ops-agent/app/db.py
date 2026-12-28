@@ -1148,6 +1148,38 @@ class PostgresStore:
                 out["decision"] = "approve"
             elif out.get("status") == "rejected":
                 out["decision"] = "reject"
+        # Reconstruct handoffs & autonomy metadata from trace for SQL-backed runs.
+        if not out.get("handoffs") and isinstance(trace, list):
+            rebuilt: list[dict[str, Any]] = []
+            for entry in trace:
+                if not isinstance(entry, dict):
+                    continue
+                src = entry.get("agent")
+                dst = entry.get("handoff_to")
+                if src and dst:
+                    rebuilt.append(
+                        {
+                            "from_agent": src,
+                            "to_agent": dst,
+                            "reason": str(entry.get("summary") or ""),
+                            "masked_summary": "",
+                            "ts": str(entry.get("ts") or utc_now_iso()),
+                        }
+                    )
+            out["handoffs"] = rebuilt
+        if not out.get("autonomy_decision"):
+            status = out.get("status")
+            if status == "blocked":
+                out["autonomy_decision"] = "blocked"
+            elif status == "interrupted":
+                out["autonomy_decision"] = "needs_signoff"
+            elif isinstance(trace, list) and any(
+                isinstance(e, dict) and (e.get("data") or {}).get("auto_allowed")
+                for e in trace
+            ):
+                out["autonomy_decision"] = "auto_resolved"
+            elif status == "completed":
+                out["autonomy_decision"] = "read_only"
         return out
 
     def get_run(self, tenant_id: str, run_id: str) -> dict[str, Any] | None:
