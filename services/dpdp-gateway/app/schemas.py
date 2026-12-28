@@ -142,3 +142,15 @@ class ProviderTestResponse(BaseModel):
     models: list[str] = Field(default_factory=list)
     latency_ms: float
     message: str
+
+
+class VaultResolveRequest(BaseModel):
+    tenant_id: str
+    request_id: str
+    tokens: list[str] = Field(default_factory=list, max_length=32)
+
+
+class VaultResolveResponse(BaseModel):
+    tenant_id: str
+    request_id: str
+    resolved: dict[str, str | None] = Field(default_factory=dict)

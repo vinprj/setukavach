@@ -42,6 +42,8 @@ from app.schemas import (
     ScanRequest,
     ScanResponse,
     ScanSource,
+    VaultResolveRequest,
+    VaultResolveResponse,
     VisionOCRResponse,
 )
 from app.scrubbers import PII_TOKEN_PATTERN, TokenStreamBuffer, redact_text
@@ -862,6 +864,51 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             injection=to_summary(inj),
             provider=vision.name,  # type: ignore[arg-type]
             latency_ms=latency_ms,
+        )
+
+    @app.post("/v1/vault/resolve", response_model=VaultResolveResponse)
+    async def vault_resolve_endpoint(
+        body: VaultResolveRequest,
+        request: Request,
+        x_internal_service_key: str | None = Header(default=None),
+        x_tenant_id: str | None = Header(default=None),
+    ) -> VaultResolveResponse:
+        """Internal-only endpoint resolving vaulted tokens inside trusted write executors.
+
+        Protected by X-Internal-Service-Key and AES-256-GCM tenant+request AAD binding.
+        NEVER logs or writes resolved raw PII to /v1/audit.
+        """
+        expected = cfg.internal_vault_secret
+        if not expected:
+            raise HTTPException(
+                status_code=503,
+                detail="INTERNAL_VAULT_SECRET is not configured on dpdp-gateway",
+            )
+        if not x_internal_service_key or not secrets.compare_digest(
+            x_internal_service_key.strip(), expected
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Invalid or missing X-Internal-Service-Key",
+            )
+        if x_tenant_id and x_tenant_id.strip() != body.tenant_id.strip():
+            raise HTTPException(
+                status_code=403,
+                detail="X-Tenant-Id header does not match tenant_id",
+            )
+
+        vault: BaseVault = request.app.state.vault
+        resolved: dict[str, str | None] = {}
+        for token in body.tokens:
+            if not PII_TOKEN_PATTERN.fullmatch(token):
+                resolved[token] = None
+                continue
+            resolved[token] = await vault.get_value(body.tenant_id, body.request_id, token)
+
+        return VaultResolveResponse(
+            tenant_id=body.tenant_id,
+            request_id=body.request_id,
+            resolved=resolved,
         )
 
     @app.get("/v1/audit", response_model=AuditResponse)
