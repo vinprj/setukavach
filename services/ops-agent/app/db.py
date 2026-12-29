@@ -531,6 +531,11 @@ class OpsStore(Protocol):
     def save_thread_context(
         self, tenant_id: str, session_id: str, context: dict[str, Any]
     ) -> dict[str, Any]: ...
+    def get_tenant_config(self, tenant_id: str) -> dict[str, Any] | None: ...
+    def save_tenant_config(
+        self, tenant_id: str, config: dict[str, Any]
+    ) -> dict[str, Any]: ...
+    def delete_tenant_config(self, tenant_id: str) -> bool: ...
 
 
 class MemoryDemoStore:
@@ -841,6 +846,28 @@ class MemoryDemoStore:
             saved["expires_at"] = (datetime.now(UTC) + timedelta(seconds=ttl)).isoformat()
             threads[(tenant_id, session_id)] = saved
             return copy.deepcopy(saved)
+
+    def get_tenant_config(self, tenant_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            configs = self._data.setdefault("tenant_agent_configs", {})
+            rec = configs.get(tenant_id)
+            return copy.deepcopy(rec) if rec is not None else None
+
+    def save_tenant_config(self, tenant_id: str, config: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            configs = self._data.setdefault("tenant_agent_configs", {})
+            saved = {
+                "tenant_id": tenant_id,
+                "config": copy.deepcopy(config),
+                "updated_at": utc_now_iso(),
+            }
+            configs[tenant_id] = saved
+            return copy.deepcopy(saved)
+
+    def delete_tenant_config(self, tenant_id: str) -> bool:
+        with self._lock:
+            configs = self._data.setdefault("tenant_agent_configs", {})
+            return configs.pop(tenant_id, None) is not None
 
 
 def _mask_upi(upi: str) -> str:
@@ -1444,6 +1471,70 @@ class PostgresStore:
                 self._thread_fallback: dict[tuple[str, str], dict[str, Any]] = {}
             self._thread_fallback[(tenant_id, session_id)] = copy.deepcopy(saved)
         return copy.deepcopy(saved)
+
+    def get_tenant_config(self, tenant_id: str) -> dict[str, Any] | None:
+        try:
+            with self._connect() as conn, conn.cursor() as cur:
+                self._set_tenant(cur, tenant_id)
+                cur.execute(
+                    "SELECT tenant_id, config, updated_at "
+                    "FROM tenant_agent_configs WHERE tenant_id = %s",
+                    (tenant_id,),
+                )
+                row = cur.fetchone()
+                conn.commit()
+                if not row:
+                    return None
+                return self._serialize_row(dict(row))
+        except Exception:
+            fallback = getattr(self, "_tenant_config_fallback", {})
+            rec = fallback.get(tenant_id)
+            return copy.deepcopy(rec) if rec is not None else None
+
+    def save_tenant_config(self, tenant_id: str, config: dict[str, Any]) -> dict[str, Any]:
+        import json
+
+        now = utc_now_iso()
+        saved = {
+            "tenant_id": tenant_id,
+            "config": copy.deepcopy(config),
+            "updated_at": now,
+        }
+        try:
+            with self._connect() as conn, conn.cursor() as cur:
+                self._set_tenant(cur, tenant_id)
+                cur.execute(
+                    "INSERT INTO tenant_agent_configs (tenant_id, config, updated_at) "
+                    "VALUES (%s, %s::jsonb, now()) "
+                    "ON CONFLICT (tenant_id) DO UPDATE SET "
+                    "config = EXCLUDED.config, updated_at = now() "
+                    "RETURNING tenant_id, config, updated_at",
+                    (tenant_id, json.dumps(saved["config"])),
+                )
+                row = cur.fetchone()
+                conn.commit()
+                if row:
+                    return self._serialize_row(dict(row))
+        except Exception:
+            if not hasattr(self, "_tenant_config_fallback"):
+                self._tenant_config_fallback: dict[str, dict[str, Any]] = {}
+            self._tenant_config_fallback[tenant_id] = copy.deepcopy(saved)
+        return copy.deepcopy(saved)
+
+    def delete_tenant_config(self, tenant_id: str) -> bool:
+        try:
+            with self._connect() as conn, conn.cursor() as cur:
+                self._set_tenant(cur, tenant_id)
+                cur.execute(
+                    "DELETE FROM tenant_agent_configs WHERE tenant_id = %s",
+                    (tenant_id,),
+                )
+                deleted = cur.rowcount > 0
+                conn.commit()
+                return deleted
+        except Exception:
+            fallback = getattr(self, "_tenant_config_fallback", {})
+            return fallback.pop(tenant_id, None) is not None
 
 
 _store: OpsStore | None = None

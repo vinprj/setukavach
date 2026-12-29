@@ -12,6 +12,7 @@ from app.gateway_client import (
     _mock_plan_response,
     get_gateway_client,
 )
+from app.tenant_config import get_effective_tenant_config
 from app.tools import read as read_tools
 from app.tools.pii_proxy import extract_upi_token, mask_upi_preview, scrub_text_for_handoff
 from app.tools.write import WRITE_TOOL_DISPATCH
@@ -220,14 +221,25 @@ async def intake_guard_node(state: OpsGraphState) -> dict[str, Any]:
                     matched_rules.append(r)
 
     redacted_injection = redacted_res.injection or {}
+    tenant_cfg = get_effective_tenant_config(tenant_id)
+    injection_threshold = float(tenant_cfg.get("injection_threshold", 0.7))
+    redacted_score = float(redacted_injection.get("risk_score") or 0.0)
     blocked = (
         ticket_scan.blocked
+        or ticket_scan.risk_score >= injection_threshold
         or bool(scan_alerts)
         or bool(redacted_injection.get("blocked"))
+        or redacted_score >= injection_threshold
     )
     for r in redacted_injection.get("matched_rules", []):
         if r not in matched_rules:
             matched_rules.append(r)
+    if (
+        blocked
+        and not matched_rules
+        and max(ticket_scan.risk_score, redacted_score) >= injection_threshold
+    ):
+        matched_rules.append(f"tenant_threshold_{injection_threshold:.2f}")
 
     if blocked:
         trace = append_trace(
@@ -392,8 +404,18 @@ async def _run_specialist(
                 {"role": role, "content": scrub_text_for_handoff(content_raw)[:400]}
             )
 
+    tenant_cfg = get_effective_tenant_config(tenant_id)
+    agent_cfg = (tenant_cfg.get("agents") or {}).get(specialist) or {}
+    reply_tone = str(agent_cfg.get("reply_tone") or tenant_cfg.get("reply_tone") or "concise")
+    extra_instructions = str(agent_cfg.get("instructions") or "").strip()
+    temperature = float(agent_cfg.get("temperature", 0.1))
+    effective_prompt = (
+        f"{role_prompt} Reply tone: {reply_tone}."
+        + (f" Tenant policy note: {extra_instructions}" if extra_instructions else "")
+    )
+
     messages = [
-        {"role": "system", "content": role_prompt},
+        {"role": "system", "content": effective_prompt},
         *safe_history,
         {
             "role": "user",
@@ -410,7 +432,7 @@ async def _run_specialist(
             messages,
             tenant_id=tenant_id,
             request_id=vault_req_id,
-            temperature=0.1,
+            temperature=temperature,
             rehydrate=False,
         )
     except PromptInjectionBlockedError as exc:

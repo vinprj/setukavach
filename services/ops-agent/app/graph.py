@@ -34,6 +34,7 @@ from app.policy import (
     mint_approval_token,
 )
 from app.schemas import PendingAction, ProposedAction, RunResponse
+from app.tenant_config import get_effective_tenant_config
 from app.tools.pii_proxy import PII_TOKEN_RE, scrub_payload_for_agent
 from app.tools.write import WRITE_TOOL_DISPATCH
 
@@ -74,7 +75,12 @@ async def policy_check_node(state: OpsGraphState) -> dict[str, Any]:
         }
 
     proposed = ProposedAction.model_validate(raw_action)
-    evaluation = evaluate_action(proposed, context_facts=state.get("masked_facts") or {})
+    tenant_cfg = get_effective_tenant_config(state["tenant_id"])
+    evaluation = evaluate_action(
+        proposed,
+        context_facts=state.get("masked_facts") or {},
+        tenant_config=tenant_cfg,
+    )
     pending = build_pending_action(proposed, evaluation)
 
     if evaluation.auto_allowed and not pending.requires_hitl:

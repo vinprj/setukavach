@@ -78,6 +78,7 @@ function TuneAgentsContent() {
     profile,
     setProfileById,
     agentConfig,
+    agentConfigSource,
     updateAgentConfig,
     updateSpecialistAgent,
     resetAgentConfig,
@@ -161,9 +162,24 @@ function TuneAgentsContent() {
     <div className="space-y-6 animate-enter">
       <PageIntro
         title="Tune Agents"
-        description={`Configure each specialist agent separately for ${profile.tenantName}. Support Ops and Manager roles stay scoped under each company, and settings save automatically in your browser.`}
+        description={`Configure each specialist agent separately for ${profile.tenantName}. Support Ops and Manager roles stay scoped under each company, and changes sync live to ops-agent Postgres for runtime enforcement.`}
         action={
           <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge
+              tone={
+                agentConfigSource === 'live'
+                  ? 'emerald'
+                  : agentConfigSource === 'syncing'
+                    ? 'teal'
+                    : 'amber'
+              }
+            >
+              {agentConfigSource === 'live'
+                ? 'Live · Postgres'
+                : agentConfigSource === 'syncing'
+                  ? 'Syncing…'
+                  : 'Local demo'}
+            </StatusBadge>
             {savedNotice && (
               <StatusBadge tone="emerald" icon={<Check className="h-3.5 w-3.5" />}>
                 Saved for {profile.tenantName}
@@ -427,25 +443,27 @@ function TuneAgentsContent() {
             )}
 
             {selectedAgent === 'risk_fraud' && (
-              <div className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border-subtle)] px-4">
-                <M3Switch
-                  id="switch-upi-pause"
-                  checked={agentConfig.pauseBankChanges}
-                  onChange={(pauseBankChanges) =>
-                    patchAgent('risk_fraud', { pauseBankChanges })
-                  }
-                  label="Always pause payout UPI changes"
-                  description="Requires Manager sign-off before any bank or UPI destination changes."
-                />
-                <M3Switch
-                  id="switch-fraud-pause"
-                  checked={agentConfig.pauseFraudFlags}
-                  onChange={(pauseFraudFlags) =>
-                    patchAgent('risk_fraud', { pauseFraudFlags })
-                  }
-                  label="Always pause fraud flags"
-                  description="Stops automated account freezes until a Manager reviews masked evidence."
-                />
+              <div className="space-y-2.5">
+                <div className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border-subtle)] px-4">
+                  <M3Switch
+                    id="switch-upi-pause"
+                    checked={true}
+                    onChange={() => {}}
+                    label="Always pause payout UPI changes"
+                    description="Mandatory server-side lock — every bank or UPI change requires Manager sign-off."
+                  />
+                  <M3Switch
+                    id="switch-fraud-pause"
+                    checked={true}
+                    onChange={() => {}}
+                    label="Always pause fraud flags"
+                    description="Mandatory server-side lock — automated account freezes wait for Manager review."
+                  />
+                </div>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  These two high-risk safety locks cannot be turned off from the UI to guarantee
+                  payout and fraud security.
+                </p>
               </div>
             )}
 

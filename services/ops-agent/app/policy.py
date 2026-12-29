@@ -77,27 +77,51 @@ class PolicyEvaluation:
     auto_allowed: bool = False
 
 
+def _effective_auto_limits(tenant_id: str | None) -> tuple[bool, float]:
+    """Return (tiered_autonomy_enabled, auto_refund_limit_inr) for a tenant."""
+    settings = get_settings()
+    if not tenant_id:
+        return settings.tiered_autonomy_enabled, settings.auto_refund_limit_inr
+    try:
+        from app.tenant_config import get_effective_tenant_config
+
+        cfg = get_effective_tenant_config(tenant_id)
+        return (
+            bool(cfg.get("tiered_autonomy_enabled", settings.tiered_autonomy_enabled)),
+            float(cfg.get("auto_resolve_limit_inr", settings.auto_refund_limit_inr)),
+        )
+    except Exception:
+        return settings.tiered_autonomy_enabled, settings.auto_refund_limit_inr
+
+
 def evaluate_action(
     action: ProposedAction,
     *,
     context_facts: dict[str, Any] | None = None,
+    tenant_config: dict[str, Any] | None = None,
 ) -> PolicyEvaluation:
     """Deterministic tiered-autonomy policy check for write tools.
 
     Tiered Autonomy (Blueprint Phase 1 — Option A):
     - Low-risk `reconcile_order_status` -> auto-allowed (when tiered autonomy is enabled).
-    - `approve_refund` <= `auto_refund_limit_inr` (default ₹500) with `risk_flag=False`
-      and `kyc_status='verified'` -> `low` risk, `auto_allowed=True` (when enabled).
-    - `approve_refund` > `auto_refund_limit_inr` and <= ₹2,000 -> `medium`, human sign-off.
-    - `approve_refund` > ₹2,000, or ANY flagged order refund -> `high`, human sign-off.
-    - `update_bank_upi`, `flag_fraud`, `process_erasure_request` -> ALWAYS `high`, human sign-off.
+    - `approve_refund` <= `auto_refund_limit_inr` (tenant override or env default ₹500)
+      with `risk_flag=False` and `kyc_status='verified'` -> `low` risk, `auto_allowed=True`.
+    - `approve_refund` > `auto_refund_limit_inr` and <= high-risk limit -> `medium`, sign-off.
+    - `approve_refund` > high-risk limit, or ANY flagged order refund -> `high`, sign-off.
+    - `update_bank_upi`, `flag_fraud`, `process_erasure_request` -> ALWAYS `high`, sign-off.
     """
     settings = get_settings()
+    tc = tenant_config or {}
+    tiered_enabled = bool(tc.get("tiered_autonomy_enabled", settings.tiered_autonomy_enabled))
+    auto_limit = float(tc.get("auto_resolve_limit_inr", settings.auto_refund_limit_inr))
+    high_risk_limit = float(
+        tc.get("refund_approval_limit_inr", settings.refund_high_risk_threshold_inr)
+    )
     facts = context_facts or {}
     tool = action.tool
 
     if tool == "reconcile_order_status":
-        if settings.tiered_autonomy_enabled and not facts.get("risk_flag"):
+        if tiered_enabled and not facts.get("risk_flag"):
             return PolicyEvaluation(
                 tool=tool,
                 risk_tier="low",
@@ -163,10 +187,10 @@ def evaluate_action(
         risk_flag = bool(facts.get("risk_flag", False))
         kyc_status = str(facts.get("kyc_status") or "").lower()
         can_auto_refund = (
-            settings.tiered_autonomy_enabled
+            tiered_enabled
             and not risk_flag
             and kyc_status == "verified"
-            and amount_inr <= settings.auto_refund_limit_inr
+            and amount_inr <= auto_limit
         )
 
         if can_auto_refund:
@@ -177,19 +201,19 @@ def evaluate_action(
                 requires_role="agent",
                 auto_allowed=True,
                 policy_reason=(
-                    f"Verified low-risk refund up to ₹{settings.auto_refund_limit_inr:,.0f} "
+                    f"Verified low-risk refund up to ₹{auto_limit:,.0f} "
                     "was resolved automatically."
                 ),
             )
 
-        if amount_inr > settings.refund_high_risk_threshold_inr or risk_flag:
+        if amount_inr > high_risk_limit or risk_flag:
             return PolicyEvaluation(
                 tool=tool,
                 risk_tier="high",
                 requires_hitl=True,
                 requires_role="approver",
                 policy_reason=(
-                    f"Refunds above ₹{settings.refund_high_risk_threshold_inr:,.0f} "
+                    f"Refunds above ₹{high_risk_limit:,.0f} "
                     "(or flagged orders) need a manager to approve before any money is sent."
                 ),
             )
@@ -199,8 +223,9 @@ def evaluate_action(
             requires_hitl=True,
             requires_role="approver",
             policy_reason=(
-                "Refunds between the auto-limit and ₹2,000 need a quick manager "
-                "confirmation before any money is sent."
+                f"Refunds between the auto-limit (₹{auto_limit:,.0f}) and "
+                f"₹{high_risk_limit:,.0f} need a quick manager confirmation "
+                "before any money is sent."
             ),
         )
 
@@ -307,8 +332,8 @@ def mint_approval_token(
         raise PolicyDeniedError(f"Tool '{tool}' is not a governed write tool.")
 
     if role == "auto_low_risk":
-        settings = get_settings()
-        if not settings.tiered_autonomy_enabled:
+        tiered_enabled, auto_limit = _effective_auto_limits(tenant_id)
+        if not tiered_enabled:
             raise PolicyDeniedError("Tiered autonomy is disabled; auto token denied.")
         if tool in ALWAYS_SIGNOFF_TOOLS:
             raise PolicyDeniedError(
@@ -316,10 +341,10 @@ def mint_approval_token(
             )
         if tool == "approve_refund":
             amt = float(args.get("amount_inr", 0))
-            if amt <= 0 or amt > settings.auto_refund_limit_inr:
+            if amt <= 0 or amt > auto_limit:
                 raise PolicyDeniedError(
                     f"Auto-refund token denied for ₹{amt:,.2f} "
-                    f"(limit ₹{settings.auto_refund_limit_inr:,.2f})."
+                    f"(limit ₹{auto_limit:,.2f})."
                 )
     elif role != "approver":
         raise PolicyDeniedError(
@@ -375,14 +400,14 @@ def verify_approval_token(
             f"Approval token role '{role}' cannot authorize '{tool}'. Approver required."
         )
     if role == "auto_low_risk":
-        settings = get_settings()
+        _, auto_limit = _effective_auto_limits(tenant_id)
         if tool in ALWAYS_SIGNOFF_TOOLS:
             raise PolicyDeniedError(
                 f"Auto token cannot authorize high-risk tool '{tool}'. Approver required."
             )
         if (
             tool == "approve_refund"
-            and float(args.get("amount_inr", 0)) > settings.auto_refund_limit_inr
+            and float(args.get("amount_inr", 0)) > auto_limit
         ):
             raise PolicyDeniedError(
                 "Auto-refund token exceeds configured low-risk threshold."

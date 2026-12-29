@@ -5,13 +5,16 @@ import { M3Snackbar } from '@/components/m3/ExpressiveControls'
 import {
   applySpecialistPatch,
   DEFAULT_AGENT_CONFIG,
+  fromBackendAgentConfig,
   loadAgentConfig,
   normalizeAgentConfig,
   saveAgentConfig,
+  toBackendAgentConfig,
   type AgentConfig,
   type SpecialistAgentConfig,
   type TunableAgentId,
 } from '@/lib/agent-config'
+import { apiFetch } from '@/lib/client-api'
 import {
   ACCENT_STORAGE_KEY,
   applyAccentAttribute,
@@ -58,6 +61,7 @@ interface DemoContextValue {
   healthLoading: boolean
   refreshHealth: () => Promise<void>
   agentConfig: AgentConfig
+  agentConfigSource: 'live' | 'demo' | 'syncing'
   updateAgentConfig: (patch: Partial<AgentConfig>) => void
   updateSpecialistAgent: (agentId: TunableAgentId, patch: Partial<SpecialistAgentConfig>) => void
   resetAgentConfig: () => void
@@ -91,8 +95,10 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
   const [health, setHealth] = useState<HealthResponse | null>(null)
   const [healthLoading, setHealthLoading] = useState(true)
   const [agentConfig, setAgentConfig] = useState<AgentConfig>(DEFAULT_AGENT_CONFIG)
+  const [agentConfigSource, setAgentConfigSource] = useState<'live' | 'demo' | 'syncing'>('demo')
   const [toast, setToast] = useState<ToastState | null>(null)
   const toastTimer = useRef<number | null>(null)
+  const configSyncTimer = useRef<number | null>(null)
 
   const showToast = useCallback((message: string, tone: ToastState['tone'] = 'default') => {
     setToast({ message, tone })
@@ -151,10 +157,71 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     setAgentConfig(loadAgentConfig(DEFAULT_DEMO_PROFILE.tenantId))
   }, [])
 
-  // Reload company-scoped agent tuning whenever the active tenant changes.
+  // Reload company-scoped agent tuning locally, then hydrate from live ops-agent Postgres.
   useEffect(() => {
-    setAgentConfig(loadAgentConfig(profile.tenantId))
-  }, [profile.tenantId])
+    let active = true
+    const localCfg = loadAgentConfig(profile.tenantId)
+    setAgentConfig(localCfg)
+    setAgentConfigSource('syncing')
+
+    apiFetch(`/api/agents/config?tenant_id=${encodeURIComponent(profile.tenantId)}`, profile)
+      .then(async (res) => {
+        if (!active) return
+        if (!res.ok) {
+          setAgentConfigSource('demo')
+          return
+        }
+        const data = await res.json().catch(() => null)
+        if (!active || !data) {
+          setAgentConfigSource('demo')
+          return
+        }
+        if (data._source === 'live' && data.config && typeof data.config === 'object') {
+          const hydrated = fromBackendAgentConfig(
+            data.config as Record<string, unknown>,
+            localCfg
+          )
+          setAgentConfig(hydrated)
+          saveAgentConfig(hydrated, profile.tenantId)
+          setAgentConfigSource('live')
+        } else {
+          setAgentConfigSource('demo')
+        }
+      })
+      .catch(() => {
+        if (active) setAgentConfigSource('demo')
+      })
+
+    return () => {
+      active = false
+    }
+  }, [profile])
+
+  const scheduleBackendConfigSync = useCallback(
+    (nextConfig: AgentConfig) => {
+      if (configSyncTimer.current) window.clearTimeout(configSyncTimer.current)
+      setAgentConfigSource('syncing')
+      const targetProfile = profile
+      configSyncTimer.current = window.setTimeout(() => {
+        apiFetch('/api/agents/config', targetProfile, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tenant_id: targetProfile.tenantId,
+            config: toBackendAgentConfig(nextConfig),
+          }),
+        })
+          .then(async (res) => {
+            const data = await res.json().catch(() => null)
+            setAgentConfigSource(res.ok && data?._source === 'live' ? 'live' : 'demo')
+          })
+          .catch(() => {
+            setAgentConfigSource('demo')
+          })
+      }, 350)
+    },
+    [profile]
+  )
 
   useEffect(() => {
     if (themeMode !== 'system') return
@@ -263,10 +330,11 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
               },
         })
         saveAgentConfig(merged, profile.tenantId)
+        scheduleBackendConfigSync(merged)
         return merged
       })
     },
-    [profile.tenantId]
+    [profile.tenantId, scheduleBackendConfigSync]
   )
 
   const updateSpecialistAgent = useCallback(
@@ -274,17 +342,40 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       setAgentConfig((prev) => {
         const next = applySpecialistPatch(prev, agentId, patch)
         saveAgentConfig(next, profile.tenantId)
+        scheduleBackendConfigSync(next)
         return next
       })
     },
-    [profile.tenantId]
+    [profile.tenantId, scheduleBackendConfigSync]
   )
 
   const resetAgentConfig = useCallback(() => {
+    if (configSyncTimer.current) window.clearTimeout(configSyncTimer.current)
     const fresh = normalizeAgentConfig(DEFAULT_AGENT_CONFIG)
     setAgentConfig(fresh)
     saveAgentConfig(fresh, profile.tenantId)
-  }, [profile.tenantId])
+    setAgentConfigSource('syncing')
+    apiFetch(`/api/agents/config?tenant_id=${encodeURIComponent(profile.tenantId)}`, profile, {
+      method: 'DELETE',
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => null)
+        if (res.ok && data?._source === 'live' && data.config) {
+          const hydrated = fromBackendAgentConfig(
+            data.config as Record<string, unknown>,
+            DEFAULT_AGENT_CONFIG
+          )
+          setAgentConfig(hydrated)
+          saveAgentConfig(hydrated, profile.tenantId)
+          setAgentConfigSource('live')
+        } else {
+          setAgentConfigSource('demo')
+        }
+      })
+      .catch(() => {
+        setAgentConfigSource('demo')
+      })
+  }, [profile])
 
   const refreshHealth = useCallback(async () => {
     setHealthLoading(true)
@@ -328,6 +419,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
         healthLoading,
         refreshHealth,
         agentConfig,
+        agentConfigSource,
         updateAgentConfig,
         updateSpecialistAgent,
         resetAgentConfig,

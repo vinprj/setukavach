@@ -26,7 +26,10 @@ from app.schemas import (
     RequestContext,
     ResumeRunRequest,
     RunResponse,
+    TenantAgentConfigResponse,
+    TenantAgentConfigUpdateRequest,
 )
+from app.tenant_config import get_effective_tenant_config_record, normalize_tenant_config
 from app.tools.read import mask_customer_view, mask_ticket_view
 
 
@@ -306,6 +309,42 @@ def create_app() -> FastAPI:
             active_run_id=body.active_run_id,
         )
         return ChatPrepareResponse.model_validate(result)
+
+    @app.get("/v1/agents/config", response_model=TenantAgentConfigResponse)
+    async def get_agent_config_endpoint(
+        tenant_id: str | None = Query(default=None),
+        ctx: RequestContext = Depends(get_request_context),
+    ) -> TenantAgentConfigResponse:
+        resolved_tenant = resolve_tenant_id(ctx, tenant_id)
+        return TenantAgentConfigResponse.model_validate(
+            get_effective_tenant_config_record(resolved_tenant)
+        )
+
+    @app.put("/v1/agents/config", response_model=TenantAgentConfigResponse)
+    async def put_agent_config_endpoint(
+        body: TenantAgentConfigUpdateRequest,
+        ctx: RequestContext = Depends(get_request_context),
+    ) -> TenantAgentConfigResponse:
+        resolved_tenant = resolve_tenant_id(ctx, body.tenant_id)
+        normalized = normalize_tenant_config(body.config)
+        saved = get_store().save_tenant_config(resolved_tenant, normalized)
+        return TenantAgentConfigResponse(
+            tenant_id=resolved_tenant,
+            config=normalized,
+            has_override=True,
+            updated_at=saved.get("updated_at"),
+        )
+
+    @app.delete("/v1/agents/config", response_model=TenantAgentConfigResponse)
+    async def delete_agent_config_endpoint(
+        tenant_id: str | None = Query(default=None),
+        ctx: RequestContext = Depends(get_request_context),
+    ) -> TenantAgentConfigResponse:
+        resolved_tenant = resolve_tenant_id(ctx, tenant_id)
+        get_store().delete_tenant_config(resolved_tenant)
+        return TenantAgentConfigResponse.model_validate(
+            get_effective_tenant_config_record(resolved_tenant)
+        )
 
     @app.get("/v1/evals/latest")
     async def get_latest_evals() -> dict[str, Any]:

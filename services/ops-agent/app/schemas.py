@@ -168,3 +168,15 @@ class ChatPrepareResponse(BaseModel):
     active_agent: str | None = None
     handoffs: list[dict[str, Any]] = Field(default_factory=list)
     autonomy_decision: str | None = None
+
+
+class TenantAgentConfigUpdateRequest(BaseModel):
+    tenant_id: str | None = None
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class TenantAgentConfigResponse(BaseModel):
+    tenant_id: str
+    config: dict[str, Any]
+    has_override: bool = False
+    updated_at: str | None = None

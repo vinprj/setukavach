@@ -403,3 +403,159 @@ export function describeStrictness(threshold: number): { label: string; detail: 
     detail: 'Only blocks very obvious attacks. Best when false alarms disrupt support.',
   }
 }
+
+export function toBackendAgentConfig(config: AgentConfig): Record<string, unknown> {
+  return {
+    reply_tone: config.replyTone,
+    temperature: config.temperature,
+    custom_instructions: config.customInstructions,
+    auto_resolve_limit_inr: config.autoResolveLimitInr,
+    refund_approval_limit_inr: config.refundApprovalLimitInr,
+    injection_threshold: config.injectionThreshold,
+    rehydrate_replies: config.rehydrateReplies,
+    vault_ttl_seconds: config.vaultTtlSeconds,
+    verify_aadhaar_checksum: config.verifyAadhaarChecksum,
+    scan_hinglish_and_typos: config.scanHinglishAndTypos,
+    pause_bank_changes: config.pauseBankChanges,
+    pause_fraud_flags: config.pauseFraudFlags,
+    agents: {
+      intake_guard: {
+        enabled: config.agents.intake_guard.enabled,
+        reply_tone: config.agents.intake_guard.replyTone,
+        temperature: config.agents.intake_guard.temperature,
+        instructions: config.agents.intake_guard.instructions,
+        injection_threshold: config.injectionThreshold,
+        verify_aadhaar_checksum: config.verifyAadhaarChecksum,
+        scan_hinglish_and_typos: config.scanHinglishAndTypos,
+      },
+      payments: {
+        enabled: config.agents.payments.enabled,
+        reply_tone: config.agents.payments.replyTone,
+        temperature: config.agents.payments.temperature,
+        instructions: config.agents.payments.instructions,
+        auto_resolve_limit_inr: config.autoResolveLimitInr,
+      },
+      risk_fraud: {
+        enabled: config.agents.risk_fraud.enabled,
+        reply_tone: config.agents.risk_fraud.replyTone,
+        temperature: config.agents.risk_fraud.temperature,
+        instructions: config.agents.risk_fraud.instructions,
+        pause_bank_changes: config.pauseBankChanges,
+        pause_fraud_flags: config.pauseFraudFlags,
+      },
+      dpdp_compliance: {
+        enabled: config.agents.dpdp_compliance.enabled,
+        reply_tone: config.agents.dpdp_compliance.replyTone,
+        temperature: config.agents.dpdp_compliance.temperature,
+        instructions: config.agents.dpdp_compliance.instructions,
+        enforce_retention_hold: config.agents.dpdp_compliance.enforceRetentionHold ?? true,
+      },
+      policy_gate: {
+        enabled: config.agents.policy_gate.enabled,
+        reply_tone: config.agents.policy_gate.replyTone,
+        temperature: config.agents.policy_gate.temperature,
+        instructions: config.agents.policy_gate.instructions,
+      },
+    },
+  }
+}
+
+export function fromBackendAgentConfig(
+  raw: Record<string, unknown> | null | undefined,
+  base: AgentConfig = DEFAULT_AGENT_CONFIG
+): AgentConfig {
+  if (!raw || typeof raw !== 'object') return normalizeAgentConfig(base)
+  const agentsRaw =
+    raw.agents && typeof raw.agents === 'object'
+      ? (raw.agents as Record<string, Record<string, unknown>>)
+      : {}
+
+  const mapAgent = (
+    id: TunableAgentId,
+    fallback: SpecialistAgentConfig
+  ): SpecialistAgentConfig => {
+    const src = agentsRaw[id] ?? {}
+    return {
+      ...fallback,
+      ...(typeof src.enabled === 'boolean' ? { enabled: src.enabled } : {}),
+      ...(src.reply_tone === 'concise' ||
+      src.reply_tone === 'empathetic' ||
+      src.reply_tone === 'formal'
+        ? { replyTone: src.reply_tone }
+        : {}),
+      ...(typeof src.temperature === 'number' ? { temperature: src.temperature } : {}),
+      ...(typeof src.instructions === 'string' ? { instructions: src.instructions } : {}),
+      ...(id === 'intake_guard' && typeof src.injection_threshold === 'number'
+        ? { injectionThreshold: src.injection_threshold }
+        : {}),
+      ...(id === 'intake_guard' && typeof src.verify_aadhaar_checksum === 'boolean'
+        ? { verifyAadhaarChecksum: src.verify_aadhaar_checksum }
+        : {}),
+      ...(id === 'intake_guard' && typeof src.scan_hinglish_and_typos === 'boolean'
+        ? { scanHinglishAndTypos: src.scan_hinglish_and_typos }
+        : {}),
+      ...(id === 'payments' && typeof src.auto_resolve_limit_inr === 'number'
+        ? { autoResolveLimitInr: src.auto_resolve_limit_inr }
+        : {}),
+      ...(id === 'risk_fraud' && typeof src.pause_bank_changes === 'boolean'
+        ? { pauseBankChanges: src.pause_bank_changes }
+        : {}),
+      ...(id === 'risk_fraud' && typeof src.pause_fraud_flags === 'boolean'
+        ? { pauseFraudFlags: src.pause_fraud_flags }
+        : {}),
+      ...(id === 'dpdp_compliance' && typeof src.enforce_retention_hold === 'boolean'
+        ? { enforceRetentionHold: src.enforce_retention_hold }
+        : {}),
+    }
+  }
+
+  return normalizeAgentConfig({
+    ...base,
+    ...(raw.reply_tone === 'concise' ||
+    raw.reply_tone === 'empathetic' ||
+    raw.reply_tone === 'formal'
+      ? { replyTone: raw.reply_tone }
+      : {}),
+    ...(typeof raw.temperature === 'number' ? { temperature: raw.temperature } : {}),
+    ...(typeof raw.custom_instructions === 'string'
+      ? { customInstructions: raw.custom_instructions }
+      : {}),
+    ...(typeof raw.auto_resolve_limit_inr === 'number'
+      ? { autoResolveLimitInr: raw.auto_resolve_limit_inr }
+      : {}),
+    ...(typeof raw.refund_approval_limit_inr === 'number'
+      ? { refundApprovalLimitInr: raw.refund_approval_limit_inr }
+      : {}),
+    ...(typeof raw.injection_threshold === 'number'
+      ? { injectionThreshold: raw.injection_threshold }
+      : {}),
+    ...(typeof raw.rehydrate_replies === 'boolean'
+      ? { rehydrateReplies: raw.rehydrate_replies }
+      : {}),
+    ...(raw.vault_ttl_seconds === 60 ||
+    raw.vault_ttl_seconds === 300 ||
+    raw.vault_ttl_seconds === 600 ||
+    raw.vault_ttl_seconds === 1800
+      ? { vaultTtlSeconds: raw.vault_ttl_seconds }
+      : {}),
+    ...(typeof raw.verify_aadhaar_checksum === 'boolean'
+      ? { verifyAadhaarChecksum: raw.verify_aadhaar_checksum }
+      : {}),
+    ...(typeof raw.scan_hinglish_and_typos === 'boolean'
+      ? { scanHinglishAndTypos: raw.scan_hinglish_and_typos }
+      : {}),
+    ...(typeof raw.pause_bank_changes === 'boolean'
+      ? { pauseBankChanges: raw.pause_bank_changes }
+      : {}),
+    ...(typeof raw.pause_fraud_flags === 'boolean'
+      ? { pauseFraudFlags: raw.pause_fraud_flags }
+      : {}),
+    agents: {
+      intake_guard: mapAgent('intake_guard', base.agents.intake_guard),
+      payments: mapAgent('payments', base.agents.payments),
+      risk_fraud: mapAgent('risk_fraud', base.agents.risk_fraud),
+      dpdp_compliance: mapAgent('dpdp_compliance', base.agents.dpdp_compliance),
+      policy_gate: mapAgent('policy_gate', base.agents.policy_gate),
+    },
+  })
+}

@@ -55,7 +55,7 @@ const CHANNEL_LABEL: Record<string, string> = {
 }
 
 export function KavachCommandView() {
-  const { profile, setProfileById, agentConfig } = useDemo()
+  const { profile, setProfileById, agentConfig, agentConfigSource } = useDemo()
   const opsProfile = getCounterpartProfile(profile, 'agent')
   const managerProfile = getCounterpartProfile(profile, 'approver')
   const [tickets, setTickets] = useState<Ticket[]>([])
@@ -403,7 +403,7 @@ export function KavachCommandView() {
             className="ml-1 inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-ink)] hover:brightness-95"
           >
             <SlidersHorizontal className="h-3 w-3" />
-            Tune
+            Tune{agentConfigSource === 'live' ? ' (live)' : ''}
           </Link>
         </div>
       </div>
