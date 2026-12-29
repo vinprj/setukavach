@@ -1,292 +1,192 @@
-'use client'
-
-import React, { useEffect, useState } from 'react'
+import React from 'react'
 import Link from 'next/link'
 import {
+  ArrowRight,
   CheckCircle2,
-  ChevronRight,
-  Database,
-  FileText,
   FlaskConical,
-  Inbox,
-  RefreshCw,
+  Lock,
+  Mail,
+  ShieldAlert,
   ShieldCheck,
+  UserCheck,
 } from 'lucide-react'
-import { useDemo } from '@/components/DemoContext'
-import { PageIntro } from '@/components/PageIntro'
-import { HealthIcon, SourceBanner, StatusBadge } from '@/components/StatusBadge'
-import { TechnicalDetails } from '@/components/TechnicalDetails'
-import { getHealthSummary } from '@/lib/plain-language'
-import type { EvalReport } from '@/lib/types'
+import { ThemeControlGroup } from '@/components/ThemeControlGroup'
+import { TryDemoButton } from '@/components/TryDemoButton'
 
-export default function OverviewPage() {
-  const { health, healthLoading, refreshHealth, profile, agentConfig } = useDemo()
-  const [evalReport, setEvalReport] = useState<EvalReport | null>(null)
+const PILLARS = [
+  {
+    icon: ShieldCheck,
+    title: 'Redact Indian PII before the model',
+    body: 'Detects Verhoeff-validated Aadhaar, PAN, UPI VPAs, +91 phones, and IFSC/bank identifiers across English, Hinglish, and noisy OCR text — replacing them with tenant-scoped AES-256-GCM vault tokens.',
+  },
+  {
+    icon: ShieldAlert,
+    title: 'Block prompt injection patterns',
+    body: 'Catches direct and indirect override attempts in English and Hinglish before they hit your LLM or trigger write tools.',
+  },
+  {
+    icon: UserCheck,
+    title: 'Keep risky actions human-approved',
+    body: 'Tiered autonomy auto-handles verified low-risk lookups while pausing high-value refunds, UPI changes, fraud flags, and DPDP erasure requests for manager sign-off.',
+  },
+]
 
-  useEffect(() => {
-    let active = true
-    fetch('/api/evals/latest', { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((data: EvalReport) => {
-        if (active) setEvalReport(data)
-      })
-      .catch(() => {})
-    return () => {
-      active = false
-    }
-  }, [])
+const SECURITY_GATES = [
+  'Structured Indian PII Raw Leak Rate == 0.0%',
+  'Hinglish & OCR PII Recall >= 95%',
+  'Prompt Injection Block Rate (EN + Hinglish) >= 90%',
+  'Cross-Tenant RLS Leaks == 0',
+  'HITL Write-Tool Interrupt Compliance == 100%',
+  'Zero-PII Proxy & Single-Use Approval JTIs',
+]
 
-  const summary = getHealthSummary(health)
-  const gates = evalReport?.gates ?? []
-  const passedCount = gates.filter((g) => g.passed).length
-
-  const flowSteps = [
-    {
-      step: '1',
-      title: 'Hide private details',
-      body: 'Aadhaar, PAN, UPI, and phone numbers are swapped with temporary placeholders before an AI sees the message.',
-      cta: 'Try Privacy Sandbox',
-      href: '/sandbox',
-      icon: FlaskConical,
-    },
-    {
-      step: '2',
-      title: 'Pause risky actions',
-      body: `The support assistant drafts a reply, then stops refunds over ₹${agentConfig.refundApprovalLimitInr.toLocaleString('en-IN')} until a manager approves.`,
-      cta: 'Open Kavach Command',
-      href: '/ops',
-      icon: Inbox,
-    },
-    {
-      step: '3',
-      title: 'Keep proof, not data',
-      body: 'Every request leaves a record showing what was hidden or blocked, without saving private customer numbers.',
-      cta: 'View Activity Log',
-      href: '/audit',
-      icon: FileText,
-    },
-  ]
-
-  const startTasks = [
-    {
-      title: 'Watch private numbers get hidden',
-      detail: 'Load a sample Hinglish refund message and compare what you typed with what the AI receives.',
-      href: '/sandbox',
-      destination: 'Privacy Sandbox',
-      icon: FlaskConical,
-    },
-    {
-      title: 'Test manager approvals and company privacy',
-      detail: 'Try analyzing tickets as a Support agent, then switch to Manager or Kaveri Retail in the top bar.',
-      href: '/ops',
-      destination: 'Kavach Command',
-      icon: Inbox,
-    },
-    {
-      title: 'Review the automated safety checks',
-      detail:
-        gates.length > 0
-          ? `${passedCount} of ${gates.length} release checks are passing right now, with plain-English explanations.`
-          : 'Inspect all 6 automated checks that run before every release.',
-      href: '/evals',
-      destination: 'Safety Checks',
-      icon: CheckCircle2,
-    },
-  ]
-
+export default function LandingPage() {
   return (
-    <div className="space-y-9 animate-enter">
-      {health?.mode === 'demo' && <SourceBanner source="demo" />}
-
-      <PageIntro
-        title="Keep customer data private and risky actions supervised"
-        description="SetuKavach sits between your support team and AI models. It hides sensitive Indian IDs, blocks prompt tricks, and pauses refunds or bank changes until a person approves them."
-        action={
-          <Link
-            href="/sandbox"
-            className="m3-morph-btn inline-flex items-center gap-2 bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[var(--accent-on)] hover:bg-[var(--accent-hover)]"
-          >
-            <FlaskConical className="h-3.5 w-3.5" />
-            Try Privacy Sandbox
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Top navigation */}
+      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-[1160px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+          <Link href="/" className="flex items-center gap-2.5">
+            <div className="m3-shape-mark flex h-9 w-9 items-center justify-center rounded-2xl bg-[var(--accent)] text-[var(--accent-on)]">
+              <ShieldCheck className="h-5 w-5" strokeWidth={2.2} />
+            </div>
+            <span className="text-base font-bold tracking-tight">SetuKavach</span>
           </Link>
-        }
-      />
 
-      {/* 3-Step Expressive Tonal Flow */}
-      <section aria-labelledby="how-it-works-heading" className="space-y-3">
-        <h2 id="how-it-works-heading" className="text-sm font-semibold text-[var(--text-primary)]">
-          How it works
-        </h2>
-        <div className="grid gap-4 md:grid-cols-3">
-          {flowSteps.map((item) => {
+          <div className="flex items-center gap-2.5">
+            <Link
+              href="/sandbox"
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--md-surface-container-low)] hover:text-[var(--text-primary)]"
+            >
+              <FlaskConical className="h-3.5 w-3.5" />
+              Public sandbox
+            </Link>
+            <ThemeControlGroup />
+            <Link
+              href="/login"
+              className="m3-morph-btn inline-flex items-center gap-1.5 bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-on)] hover:bg-[var(--accent-hover)]"
+            >
+              Sign in
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-[1160px] px-4 py-14 sm:px-6 sm:py-20 lg:px-8 space-y-16">
+        {/* Hero */}
+        <section className="max-w-3xl space-y-6 animate-enter">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-1 text-xs font-semibold text-[var(--accent-ink)]">
+            <Lock className="h-3.5 w-3.5" />
+            DPDP-aligned privacy gateway &amp; multi-tenant ops agent
+          </div>
+
+          <h1 className="text-4xl font-bold tracking-tight leading-[1.12] sm:text-5xl">
+            Keep customer data private and risky AI actions supervised.
+          </h1>
+
+          <p className="max-w-2xl text-base leading-relaxed text-[var(--text-secondary)] sm:text-lg">
+            SetuKavach sits between your support team and LLM providers. It replaces sensitive
+            Indian IDs with encrypted vault tokens, blocks prompt tricks, and pauses refunds or bank
+            changes until a manager approves them.
+          </p>
+
+          <div className="flex flex-wrap items-center gap-3 pt-2">
+            <Link
+              href="/login"
+              className="m3-morph-btn inline-flex items-center gap-2 bg-[var(--accent)] px-6 py-2.5 text-sm font-semibold text-[var(--accent-on)] hover:bg-[var(--accent-hover)]"
+            >
+              <Mail className="h-4 w-4" />
+              Sign in with magic link
+            </Link>
+
+            <TryDemoButton next="/ops" label="Try 1-click demo" variant="tonal" />
+
+            <Link
+              href="/sandbox"
+              className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+            >
+              Open public sandbox
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+
+          <p className="text-xs text-[var(--text-secondary)]">
+            Demo access uses 100% synthetic Acme FinOps data in an isolated preview session — no
+            signup or personal data required.
+          </p>
+        </section>
+
+        {/* Core pillars */}
+        <section className="grid gap-4 md:grid-cols-3">
+          {PILLARS.map((item) => {
             const Icon = item.icon
             return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="m3-pressable group flex flex-col justify-between rounded-3xl bg-[var(--bg-surface)] p-6 border border-[var(--border-subtle)] hover:border-[var(--accent-border)] hover:bg-[var(--md-surface-container-low)]"
+              <div
+                key={item.title}
+                className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-3"
               >
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-xs font-bold tabular-nums text-[var(--accent-ink)]">
-                      {item.step}
-                    </span>
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--md-surface-container-low)] text-[var(--text-secondary)] group-hover:text-[var(--accent)] transition-colors">
-                      <Icon className="h-[18px] w-[18px]" />
-                    </div>
-                  </div>
-                  <div className="space-y-1.5">
-                    <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                      {item.title}
-                    </h3>
-                    <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                      {item.body}
-                    </p>
-                  </div>
+                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--accent-soft)] text-[var(--accent-ink)]">
+                  <Icon className="h-5 w-5" />
                 </div>
-                <div className="mt-6 inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-ink)]">
-                  <span>{item.cta}</span>
-                  <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                </div>
-              </Link>
+                <h2 className="text-base font-semibold tracking-tight">{item.title}</h2>
+                <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{item.body}</p>
+              </div>
             )
           })}
-        </div>
-      </section>
+        </section>
 
-      {/* Quiet System Status Bar (icons instead of dots) */}
-      <section aria-labelledby="status-heading" className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <h2 id="status-heading" className="text-sm font-semibold text-[var(--text-primary)]">
-            System status
-          </h2>
-          <button
-            type="button"
-            onClick={() => refreshHealth()}
-            disabled={healthLoading}
-            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--md-surface-container-low)] hover:text-[var(--text-primary)] disabled:opacity-60"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${healthLoading ? 'animate-spin' : ''}`} />
-            <span>Re-check</span>
-          </button>
-        </div>
-        <div className="grid gap-3 rounded-3xl bg-[var(--md-surface-container-low)] p-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="flex items-center justify-between gap-2 rounded-2xl bg-[var(--bg-surface)] px-4 py-3">
-            <span className="text-xs font-medium text-[var(--text-secondary)]">Privacy filter</span>
-            <StatusBadge
-              tone={summary.privacyFilter.ok ? 'emerald' : 'amber'}
-              icon={<HealthIcon ok={summary.privacyFilter.ok} />}
-            >
-              {summary.privacyFilter.label}
-            </StatusBadge>
+        {/* Release gates & honest limits */}
+        <section className="grid gap-4 lg:grid-cols-5">
+          <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4 lg:col-span-3">
+            <div className="space-y-1">
+              <h2 className="text-base font-semibold">Hardened with automated release gates</h2>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Verified with Supabase JWT auth, strict Postgres RLS, single-use HMAC approval
+                tokens, and isolated edge routing.
+              </p>
+            </div>
+            <ul className="grid gap-2.5 sm:grid-cols-2">
+              {SECURITY_GATES.map((gate) => (
+                <li key={gate} className="flex items-start gap-2 text-xs text-[var(--text-primary)]">
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <span>{gate}</span>
+                </li>
+              ))}
+            </ul>
           </div>
-          <div className="flex items-center justify-between gap-2 rounded-2xl bg-[var(--bg-surface)] px-4 py-3">
-            <span className="text-xs font-medium text-[var(--text-secondary)]">Support assistant</span>
-            <StatusBadge
-              tone={summary.assistant.ok ? 'emerald' : 'amber'}
-              icon={<HealthIcon ok={summary.assistant.ok} />}
-            >
-              {summary.assistant.label}
-            </StatusBadge>
-          </div>
-          <div className="flex items-center justify-between gap-2 rounded-2xl bg-[var(--bg-surface)] px-4 py-3">
-            <span className="text-xs font-medium text-[var(--text-secondary)]">Temporary vault</span>
-            <StatusBadge
-              tone={summary.vault.ok ? 'teal' : 'amber'}
-              icon={<Database className="h-3.5 w-3.5 shrink-0" />}
-            >
-              {summary.vault.label}
-            </StatusBadge>
-          </div>
-          <div className="flex items-center justify-between gap-2 rounded-2xl bg-[var(--bg-surface)] px-4 py-3">
-            <span className="text-xs font-medium text-[var(--text-secondary)]">Safety checks</span>
-            <StatusBadge
-              tone={
-                evalReport
-                  ? evalReport.overall_passed
-                    ? 'emerald'
-                    : 'rose'
-                  : 'zinc'
-              }
-              icon={
-                evalReport ? (
-                  <HealthIcon ok={evalReport.overall_passed} />
-                ) : undefined
-              }
-            >
-              {evalReport ? `${passedCount} of ${gates.length} pass` : 'Loading'}
-            </StatusBadge>
-          </div>
-        </div>
-      </section>
 
-      {/* Guided Start Here List */}
-      <section aria-labelledby="start-here-heading" className="space-y-3">
-        <h2 id="start-here-heading" className="text-sm font-semibold text-[var(--text-primary)]">
-          Where to start
-        </h2>
-        <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-          {startTasks.map((task) => {
-            const Icon = task.icon
-            return (
-              <Link
-                key={task.href}
-                href={task.href}
-                className="group flex items-center justify-between gap-4 px-5 py-4 transition-colors hover:bg-[var(--md-surface-container-low)]"
-              >
-                <div className="flex min-w-0 items-start gap-3.5">
-                  <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--md-surface-container-low)] text-[var(--accent-ink)] group-hover:bg-[var(--accent-soft)] transition-colors">
-                    <Icon className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="text-sm font-semibold text-[var(--text-primary)]">
-                      {task.title}
-                    </div>
-                    <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                      {task.detail}
-                    </p>
-                  </div>
-                </div>
-                <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--accent-ink)]">
-                  <span className="hidden sm:inline">{task.destination}</span>
-                  <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-                </span>
-              </Link>
-            )
-          })}
-        </div>
-      </section>
+          <div className="rounded-3xl border border-amber-200 bg-amber-50/70 p-6 space-y-3 dark:border-amber-500/30 dark:bg-amber-500/[0.08] lg:col-span-2">
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">
+              Honest coverage limits
+            </h2>
+            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+              <strong className="font-semibold text-[var(--text-primary)]">Detected now:</strong>{' '}
+              Aadhaar (Verhoeff-checked), PAN, UPI VPAs, +91 phones, IFSC, and bank account
+              numbers.
+            </p>
+            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+              <strong className="font-semibold text-[var(--text-primary)]">Not guaranteed yet:</strong>{' '}
+              free-form person names, postal addresses (e.g. &ldquo;flat 402, Andheri West&rdquo;),
+              and personal emails unless optional NER / email scrubbers are enabled.
+            </p>
+          </div>
+        </section>
+      </main>
 
-      <TechnicalDetails label="Technical details (services, provider, active tenant)">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 font-mono text-[11px]">
-          <div className="space-y-1">
-            <div className="flex items-center gap-1.5 font-sans font-semibold text-[var(--text-primary)]">
-              <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
-              dpdp-gateway
-            </div>
-            <div>status: {health?.gateway.status ?? 'checking'}</div>
-            <div>provider: {health?.gateway.provider ?? '—'}</div>
-            <div>vault: {health?.gateway.redis ?? '—'}</div>
-          </div>
-          <div className="space-y-1">
-            <div className="flex items-center gap-1.5 font-sans font-semibold text-[var(--text-primary)]">
-              <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" />
-              ops-agent
-            </div>
-            <div>status: {health?.ops_agent.status ?? 'checking'}</div>
-            <div>db: {health?.ops_agent.db ?? '—'}</div>
-            <div>mcp: {health?.ops_agent.mcp ?? '—'}</div>
-          </div>
-          <div className="space-y-1">
-            <div className="font-sans font-semibold text-[var(--text-primary)]">
-              Active context
-            </div>
-            <div>tenant_id: {profile.tenantId}</div>
-            <div>role: {profile.role}</div>
-            <div>eval_mode: {evalReport?.mode ?? '—'}</div>
+      <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div className="mx-auto flex max-w-[1160px] flex-wrap items-center justify-between gap-3 px-4 py-6 text-xs text-[var(--text-secondary)] sm:px-6 lg:px-8">
+          <span>SetuKavach — Reference implementation with 100% synthetic data.</span>
+          <div className="flex items-center gap-4">
+            <Link href="/sandbox" className="hover:text-[var(--text-primary)]">
+              Sandbox
+            </Link>
+            <Link href="/login" className="hover:text-[var(--text-primary)]">
+              Sign in
+            </Link>
           </div>
         </div>
-      </TechnicalDetails>
+      </footer>
     </div>
   )
 }

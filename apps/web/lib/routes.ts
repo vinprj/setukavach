@@ -1,5 +1,7 @@
 export const ROUTE_LABELS: Record<string, string> = {
-  '/': 'Overview',
+  '/': 'Home',
+  '/overview': 'Overview',
+  '/login': 'Sign in',
   '/ops': 'Kavach Command',
   '/sandbox': 'Privacy Sandbox',
   '/chat': 'Setu Chat',
@@ -21,8 +23,8 @@ export const ROUTE_LABELS: Record<string, string> = {
  */
 export const ROUTE_PARENTS: Record<string, string> = {
   '/agents': '/ops',
-  '/account': '/',
-  '/appearance': '/',
+  '/account': '/overview',
+  '/appearance': '/overview',
 }
 
 export function normalizePathname(path: string): string {

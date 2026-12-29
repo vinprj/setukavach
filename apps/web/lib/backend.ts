@@ -1,4 +1,6 @@
 import type { NextRequest } from 'next/server'
+import { DEMO_SESSION_COOKIE } from './auth-constants'
+import { createServerSupabaseClient } from './supabase/server'
 import { DEMO_PROFILE_COOKIE, getDemoProfileById, getDemoProfileByTenantAndRole } from './tenants'
 import type { DemoProfile, UserRole } from './types'
 
@@ -27,6 +29,23 @@ export function getOpsAgentBaseUrl(): string | null {
 
 export function isDemoModeEnabled(): boolean {
   return process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
+}
+
+export function isDemoSessionRequest(req: NextRequest): boolean {
+  return req.cookies.get(DEMO_SESSION_COOKIE)?.value === '1'
+}
+
+export async function getSupabaseAccessToken(): Promise<string | null> {
+  try {
+    const supabase = await createServerSupabaseClient()
+    if (!supabase) return null
+    const {
+      data: { session },
+    } = await supabase.auth.getSession()
+    return session?.access_token ?? null
+  } catch {
+    return null
+  }
 }
 
 export function verifyCsrfOrigin(req: NextRequest): boolean {

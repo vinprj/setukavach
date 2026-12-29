@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import {
   BarChart3,
   BookOpen,
@@ -13,6 +13,7 @@ import {
   Home,
   Inbox,
   KeyRound,
+  LogOut,
   Menu,
   MessageSquare,
   Palette,
@@ -23,6 +24,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
+import { isShelllessPath } from '@/lib/auth-constants'
 import { getHealthSummary } from '@/lib/plain-language'
 import { BackButton } from './BackButton'
 import { useDemo } from './DemoContext'
@@ -38,7 +40,7 @@ const NAV_SECTIONS = [
     id: 'workspace',
     label: 'Workspace',
     items: [
-      { href: '/', label: 'Overview', shortLabel: 'Overview', icon: Home },
+      { href: '/overview', label: 'Overview', shortLabel: 'Overview', icon: Home },
       { href: '/ops', label: 'Kavach Command', shortLabel: 'Command', icon: Inbox },
       { href: '/sandbox', label: 'Privacy Sandbox', shortLabel: 'Sandbox', icon: FlaskConical },
       { href: '/chat', label: 'Setu Chat', shortLabel: 'Setu Chat', icon: MessageSquare },
@@ -71,9 +73,19 @@ const ALL_NAV = NAV_SECTIONS.flatMap((section) => section.items)
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
+  const router = useRouter()
   const { profile, health, refreshHealth } = useDemo()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
+
+  const handleSignOut = async () => {
+    try {
+      await fetch('/api/demo/exit', { method: 'POST' })
+    } finally {
+      router.push('/')
+      router.refresh()
+    }
+  }
 
   useEffect(() => {
     try {
@@ -103,6 +115,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const currentNav =
     ALL_NAV.find((item) => (item.href === '/' ? pathname === '/' : pathname.startsWith(item.href))) ??
     ALL_NAV[0]
+
+  if (isShelllessPath(pathname)) {
+    return <>{children}</>
+  }
 
   return (
     <NavigationHistoryProvider>
@@ -334,6 +350,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <DemoSwitcher />
 
             <ThemeControlGroup />
+
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="m3-pressable inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--md-surface-container-low)] hover:text-[var(--text-primary)]"
+              title="Sign out / exit demo"
+              aria-label="Sign out or exit demo"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Exit</span>
+            </button>
           </div>
         </header>
 
