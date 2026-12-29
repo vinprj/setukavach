@@ -39,7 +39,7 @@ const NAV_SECTIONS = [
       { href: '/', label: 'Overview', shortLabel: 'Overview', icon: Home },
       { href: '/ops', label: 'Kavach Command', shortLabel: 'Command', icon: Inbox },
       { href: '/sandbox', label: 'Privacy Sandbox', shortLabel: 'Sandbox', icon: FlaskConical },
-      { href: '/chat', label: 'Privacy Chat', shortLabel: 'Chat', icon: MessageSquare },
+      { href: '/chat', label: 'Setu Chat', shortLabel: 'Setu Chat', icon: MessageSquare },
       { href: '/compare', label: 'Compare Models', shortLabel: 'Compare', icon: Columns3 },
     ],
   },

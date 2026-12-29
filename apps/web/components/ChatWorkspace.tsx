@@ -253,7 +253,7 @@ export function ChatWorkspace() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           decision,
-          comment: `Decided in Privacy Chat by ${profile.userEmail}`,
+          comment: `Decided in Setu Chat by ${profile.userEmail}`,
         }),
       })
       const data = await res.json().catch(() => ({}))

@@ -8,7 +8,7 @@ export default function ChatPage() {
   return (
     <div className="space-y-6 animate-enter">
       <PageIntro
-        title="Privacy Chat"
+        title="Setu Chat"
         description="Have a multi-turn conversation wrapped by SetuKavach. Every turn is scrubbed for Indian PII and prompt injections before reaching your active local or cloud model."
       />
       <ChatWorkspace />
