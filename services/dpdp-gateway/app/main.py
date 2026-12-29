@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import secrets
 import time
@@ -63,6 +65,27 @@ def _new_request_id(header_value: str | None) -> str:
     if header_value and header_value.strip():
         return header_value.strip()
     return f"req_{uuid.uuid4().hex[:12]}"
+
+
+def _resolve_session_salt(
+    cfg: Settings,
+    tenant_id: str,
+    session_id: str | None,
+) -> bytes:
+    """Return a deterministic per-(tenant, session) salt when session_id is supplied.
+
+    Keeps `[PII_...]` placeholders consistent across turns within one thread while
+    remaining completely unlinkable across different sessions or tenants.
+    """
+    clean = (session_id or "").strip()
+    if not clean:
+        return secrets.token_bytes(16)
+    digest = hmac.new(
+        cfg.vault_master_key,
+        f"{tenant_id}|{clean}".encode(),
+        hashlib.sha256,
+    ).digest()
+    return digest[:16]
 
 
 def _parse_rehydrate_header(value: str | None) -> bool:
@@ -266,13 +289,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request: Request,
         x_tenant_id: str | None = Header(default=None),
         x_request_id: str | None = Header(default=None),
+        x_session_id: str | None = Header(default=None),
     ) -> RedactResponse:
         t0 = time.perf_counter()
         tenant_id = body.tenant_id or x_tenant_id or cfg.default_tenant_id
         request_id = _new_request_id(body.request_id or x_request_id)
+        req_salt = _resolve_session_salt(cfg, tenant_id, x_session_id)
 
         redacted_text, entities, token_map = redact_text(
             body.text,
+            salt=req_salt,
             redact_emails=cfg.redact_personal_emails,
             email_allowlist_domains=cfg.email_allowlist_domains,
             ner_provider=cfg.ner_provider,
@@ -454,6 +480,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request: Request,
         x_tenant_id: str | None = Header(default=None),
         x_request_id: str | None = Header(default=None),
+        x_session_id: str | None = Header(default=None),
         x_rehydrate: str | None = Header(default=None),
         x_provider: str | None = Header(default=None),
         x_llm_base_url: str | None = Header(default=None),
@@ -481,8 +508,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 content={"error": {"type": "provider_error", "message": str(exc)}},
             )
 
-        # Shared salt & canonical token map across messages in the same request.
-        req_salt = secrets.token_bytes(16)
+        # Shared salt & canonical token map across messages (stable across turns if session_id set).
+        meta_session = (
+            str(body.metadata.get("session_id")).strip()
+            if isinstance(body.metadata, dict) and body.metadata.get("session_id")
+            else None
+        )
+        req_salt = _resolve_session_salt(cfg, tenant_id, x_session_id or meta_session)
         canonical_map: dict[tuple[Any, str], str] = {}
         combined_token_map: dict[str, str] = {}
         all_entities: list[Any] = []
