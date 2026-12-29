@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react'
 import { getHealthSummary } from '@/lib/plain-language'
+import { BackButton } from './BackButton'
 import { useDemo } from './DemoContext'
 import { DemoSwitcher } from './DemoSwitcher'
 import { HealthIcon, StatusBadge } from './StatusBadge'
@@ -305,6 +306,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <PanelLeftClose className="h-[18px] w-[18px]" />
               )}
             </button>
+            {pathname !== '/' && <BackButton />}
             <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
               {currentNav.label}
             </span>

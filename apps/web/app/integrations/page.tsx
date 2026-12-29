@@ -224,21 +224,13 @@ export default function IntegrationsPage() {
               Scans text and OCR receipts before anything reaches an AI model.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Link
-              href="/agents"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-ink)]"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              Tune Agents
-            </Link>
-            <Link
-              href="/compare"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            >
-              Compare Models
-            </Link>
-          </div>
+          <Link
+            href="/agents"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-ink)]"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            Configure model
+          </Link>
         </div>
 
         <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">

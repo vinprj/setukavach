@@ -1,8 +1,7 @@
 'use client'
 
 import React, { useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
-import { Download, Inbox, Lock, Plus, ShieldCheck, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { Download, Lock, Plus, ShieldCheck, Trash2, X } from 'lucide-react'
 import { useDemo } from '@/components/DemoContext'
 import {
   M3Chip,
@@ -84,20 +83,6 @@ export default function PoliciesPage() {
         description={`Define the refund, payout, and privacy rules that guide ${profile.tenantName}'s support assistant, plus how long metadata records are kept.`}
         action={
           <div className="flex flex-wrap gap-2">
-            <Link
-              href="/agents"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--md-surface-container-low)]"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              Tune Agents
-            </Link>
-            <Link
-              href="/ops"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--md-surface-container-low)]"
-            >
-              <Inbox className="h-3.5 w-3.5" />
-              Command
-            </Link>
             <button
               type="button"
               onClick={handleExport}

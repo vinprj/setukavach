@@ -1,14 +1,11 @@
 'use client'
 
 import React, { useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
 import {
-  BookOpen,
   Building2,
   Check,
   Mail,
   ShieldCheck,
-  SlidersHorizontal,
   Trash2,
   User,
   UserCheck,
@@ -93,30 +90,14 @@ export default function AccountPage() {
         title="Account & Team"
         description={`Manage who has access to ${profile.tenantName}, compare what each role can do, and switch between demo accounts.`}
         action={
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/agents"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--md-surface-container-low)]"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              Tune Agents
-            </Link>
-            <Link
-              href="/policies"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--md-surface-container-low)]"
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              Rules
-            </Link>
-            <button
-              type="button"
-              onClick={() => setInviteOpen((v) => !v)}
-              className="m3-morph-btn inline-flex items-center gap-1.5 bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-on)] hover:bg-[var(--accent-hover)]"
-            >
-              <UserPlus className="h-3.5 w-3.5" />
-              Invite teammate
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setInviteOpen((v) => !v)}
+            className="m3-morph-btn inline-flex items-center gap-1.5 bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-on)] hover:bg-[var(--accent-hover)]"
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            Invite teammate
+          </button>
         }
       />
 
