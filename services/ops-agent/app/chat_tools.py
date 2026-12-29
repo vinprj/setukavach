@@ -59,11 +59,38 @@ def _find_recent_id(pattern: re.Pattern[str], recent_messages: list[str]) -> str
     return None
 
 
-def _specialist_from_handoffs(handoffs: list[dict[str, Any]]) -> str | None:
+def _specialist_from_run(run: Any) -> str | None:
+    """Resolve the specialist desk ID from handoffs, trace, or pending tool."""
+    if not run:
+        return None
+    handoffs = run.handoffs if hasattr(run, "handoffs") else run.get("handoffs") or []
     for h in handoffs:
-        to_agent = h.get("to_agent")
+        to_agent = h.to_agent if hasattr(h, "to_agent") else h.get("to_agent")
         if to_agent in {"payments", "risk_fraud", "dpdp_compliance"}:
             return str(to_agent)
+    trace = run.trace if hasattr(run, "trace") else run.get("trace") or []
+    for entry in trace:
+        ev = entry.model_dump() if hasattr(entry, "model_dump") else entry
+        if not isinstance(ev, dict):
+            continue
+        target = (ev.get("data") or {}).get("target_specialist")
+        if target in {"payments", "risk_fraud", "dpdp_compliance"}:
+            return str(target)
+        agent = ev.get("agent")
+        if agent in {"payments", "risk_fraud", "dpdp_compliance"}:
+            return str(agent)
+    pending = run.pending_action if hasattr(run, "pending_action") else run.get("pending_action")
+    tool = (
+        pending.tool
+        if hasattr(pending, "tool")
+        else (pending.get("tool") if isinstance(pending, dict) else None)
+    )
+    if tool in {"approve_refund", "reconcile_order_status"}:
+        return "payments"
+    if tool in {"update_bank_upi", "flag_fraud"}:
+        return "risk_fraud"
+    if tool == "process_erasure_request":
+        return "dpdp_compliance"
     return None
 
 
@@ -308,9 +335,7 @@ async def prepare_chat_turn(
             decided_by = str(latest_run.get("decided_by") or "").strip() if latest_run else ""
             if latest_run:
                 pinned_run = str(latest_run.get("run_id") or "")
-                last_specialist = (
-                    _specialist_from_handoffs(latest_run.get("handoffs") or []) or last_specialist
-                )
+                last_specialist = _specialist_from_run(latest_run) or last_specialist
                 active_agent_out = last_specialist
             tool_events.append(
                 {
@@ -451,7 +476,7 @@ async def prepare_chat_turn(
         )
         pinned_run = erasure_run.run_id
         handoffs_out = [h.model_dump() for h in erasure_run.handoffs]
-        last_specialist = _specialist_from_handoffs(handoffs_out) or "dpdp_compliance"
+        last_specialist = _specialist_from_run(erasure_run) or "dpdp_compliance"
         active_agent_out = last_specialist
         autonomy_out = erasure_run.autonomy_decision
         if erasure_run.status == "interrupted" and erasure_run.pending_action is not None:
@@ -511,7 +536,7 @@ async def prepare_chat_turn(
                 pending_run = _pending_run_payload(existing_active)
                 pinned_run = str(existing_active["run_id"])
                 handoffs_out = list(existing_active.get("handoffs") or [])
-                last_specialist = _specialist_from_handoffs(handoffs_out) or last_specialist
+                last_specialist = _specialist_from_run(existing_active) or last_specialist
                 active_agent_out = last_specialist
                 autonomy_out = "needs_signoff"
                 tool_events.append(
@@ -541,7 +566,7 @@ async def prepare_chat_turn(
                 )
                 pinned_run = run.run_id
                 handoffs_out = [h.model_dump() for h in run.handoffs]
-                last_specialist = _specialist_from_handoffs(handoffs_out) or last_specialist
+                last_specialist = _specialist_from_run(run) or last_specialist
                 active_agent_out = last_specialist
                 autonomy_out = run.autonomy_decision
                 if run.status == "interrupted" and run.pending_action is not None:
