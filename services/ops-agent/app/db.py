@@ -527,6 +527,10 @@ class OpsStore(Protocol):
     def get_run(self, tenant_id: str, run_id: str) -> dict[str, Any] | None: ...
     def list_runs(self, tenant_id: str) -> list[dict[str, Any]]: ...
     def record_audit(self, event: dict[str, Any]) -> None: ...
+    def get_thread_context(self, tenant_id: str, session_id: str) -> dict[str, Any] | None: ...
+    def save_thread_context(
+        self, tenant_id: str, session_id: str, context: dict[str, Any]
+    ) -> dict[str, Any]: ...
 
 
 class MemoryDemoStore:
@@ -804,6 +808,23 @@ class MemoryDemoStore:
             payload.setdefault("id", f"aud_{uuid.uuid4().hex[:10]}")
             payload.setdefault("ts", utc_now_iso())
             self._data["audit_events"].append(payload)
+
+    def get_thread_context(self, tenant_id: str, session_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            threads = self._data.setdefault("chat_threads", {})
+            rec = threads.get((tenant_id, session_id))
+            return copy.deepcopy(rec) if rec is not None else None
+
+    def save_thread_context(
+        self, tenant_id: str, session_id: str, context: dict[str, Any]
+    ) -> dict[str, Any]:
+        with self._lock:
+            threads = self._data.setdefault("chat_threads", {})
+            saved = copy.deepcopy(context)
+            saved["session_id"] = session_id
+            saved["updated_at"] = utc_now_iso()
+            threads[(tenant_id, session_id)] = saved
+            return copy.deepcopy(saved)
 
 
 def _mask_upi(upi: str) -> str:
@@ -1312,6 +1333,74 @@ class PostgresStore:
                 ),
             )
             conn.commit()
+
+    def get_thread_context(self, tenant_id: str, session_id: str) -> dict[str, Any] | None:
+        try:
+            with self._connect() as conn, conn.cursor() as cur:
+                self._set_tenant(cur, tenant_id)
+                cur.execute(
+                    "SELECT session_id, active_order_id, active_ticket_id, active_run_id, "
+                    "last_specialist, tainted_order_ids, tainted_third_party, updated_at "
+                    "FROM chat_threads WHERE tenant_id = %s AND session_id = %s",
+                    (tenant_id, session_id),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return None
+                return self._serialize_row(dict(row))
+        except Exception:
+            fallback = getattr(self, "_thread_fallback", {})
+            rec = fallback.get((tenant_id, session_id))
+            return copy.deepcopy(rec) if rec is not None else None
+
+    def save_thread_context(
+        self, tenant_id: str, session_id: str, context: dict[str, Any]
+    ) -> dict[str, Any]:
+        import json
+
+        saved = {
+            "session_id": session_id,
+            "active_order_id": context.get("active_order_id"),
+            "active_ticket_id": context.get("active_ticket_id"),
+            "active_run_id": context.get("active_run_id"),
+            "last_specialist": context.get("last_specialist"),
+            "tainted_order_ids": list(dict.fromkeys(context.get("tainted_order_ids") or [])),
+            "tainted_third_party": bool(context.get("tainted_third_party", False)),
+            "updated_at": utc_now_iso(),
+        }
+        try:
+            with self._connect() as conn, conn.cursor() as cur:
+                self._set_tenant(cur, tenant_id)
+                cur.execute(
+                    "INSERT INTO chat_threads "
+                    "(tenant_id, session_id, active_order_id, active_ticket_id, active_run_id, "
+                    "last_specialist, tainted_order_ids, tainted_third_party, updated_at) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, now()) "
+                    "ON CONFLICT (tenant_id, session_id) DO UPDATE SET "
+                    "active_order_id=EXCLUDED.active_order_id, "
+                    "active_ticket_id=EXCLUDED.active_ticket_id, "
+                    "active_run_id=EXCLUDED.active_run_id, "
+                    "last_specialist=EXCLUDED.last_specialist, "
+                    "tainted_order_ids=EXCLUDED.tainted_order_ids, "
+                    "tainted_third_party=EXCLUDED.tainted_third_party, "
+                    "updated_at=now()",
+                    (
+                        tenant_id,
+                        session_id,
+                        saved["active_order_id"],
+                        saved["active_ticket_id"],
+                        saved["active_run_id"],
+                        saved["last_specialist"],
+                        json.dumps(saved["tainted_order_ids"]),
+                        saved["tainted_third_party"],
+                    ),
+                )
+                conn.commit()
+        except Exception:
+            if not hasattr(self, "_thread_fallback"):
+                self._thread_fallback: dict[tuple[str, str], dict[str, Any]] = {}
+            self._thread_fallback[(tenant_id, session_id)] = copy.deepcopy(saved)
+        return copy.deepcopy(saved)
 
 
 _store: OpsStore | None = None

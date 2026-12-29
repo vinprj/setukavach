@@ -1,4 +1,4 @@
-"""Tenant-scoped read, erasure-ticket, and HITL tool orchestrator for DPDP Chat."""
+"""Tenant-scoped, thread-aware read, erasure, and approval orchestrator for Privacy Chat."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from app.gateway_client import get_gateway_client
 from app.graph import get_runner
 from app.schemas import RequestContext
 from app.tools.erasure import STATUTORY_RETENTION_NOTE, create_erasure_request
+from app.tools.pii_proxy import scrub_text_for_handoff
 from app.tools.read import get_order, get_payout_status, search_policies
 
 _ORDER_ID_RE = re.compile(r"\b(ord_[a-z0-9_]+)\b", re.IGNORECASE)
@@ -21,17 +22,16 @@ _ERASURE_INTENT_RE = re.compile(
     re.IGNORECASE,
 )
 _WRITE_INTENT_RE = re.compile(
-    r"\b(?:refund|wapas|double\s+charge|update\s+(?:my\s+)?(?:bank|upi)|change\s+(?:my\s+)?(?:payout|upi)|"
-    r"upi\s+badal|fraud|chargeback|unauthorized|scam)\b",
+    r"\b(?:refund|wapas|double\s+charge|update\s+(?:my\s+)?(?:bank|upi)|"
+    r"change\s+(?:my\s+)?(?:payout|upi)|upi\s+badal|fraud|chargeback|unauthorized|scam)\b",
     re.IGNORECASE,
 )
-
-
 _FOLLOWUP_STATUS_RE = re.compile(
     r"\b(?:check\s+again|recheck|refresh|status|update|any\s+update|now|again|"
     r"approved|rejected|declined|resolved|pending|ab\s+kya|kya\s+hua|check\s+karo)\b",
     re.IGNORECASE,
 )
+_NEW_REQUEST_RE = re.compile(r"\b(?:new|another|separate)\s+(?:request|ticket|deletion)\b", re.I)
 
 # Detect third-party personal-data / account-lookup requests (EN + Hinglish).
 _THIRD_PARTY_SUBJECT_RE = re.compile(
@@ -59,19 +59,98 @@ def _find_recent_id(pattern: re.Pattern[str], recent_messages: list[str]) -> str
     return None
 
 
+def _specialist_from_handoffs(handoffs: list[dict[str, Any]]) -> str | None:
+    for h in handoffs:
+        to_agent = h.get("to_agent")
+        if to_agent in {"payments", "risk_fraud", "dpdp_compliance"}:
+            return str(to_agent)
+    return None
+
+
+def _pending_run_payload(run: Any) -> dict[str, Any]:
+    pending = run.pending_action if hasattr(run, "pending_action") else run.get("pending_action")
+    run_id = run.run_id if hasattr(run, "run_id") else run.get("run_id")
+    ticket_id = run.ticket_id if hasattr(run, "ticket_id") else run.get("ticket_id")
+    status = run.status if hasattr(run, "status") else run.get("status")
+    risk_tier = run.risk_tier if hasattr(run, "risk_tier") else run.get("risk_tier")
+    return {
+        "run_id": run_id,
+        "ticket_id": ticket_id,
+        "status": status,
+        "risk_tier": risk_tier,
+        "pending_action": pending.model_dump() if hasattr(pending, "model_dump") else pending,
+    }
+
+
 async def prepare_chat_turn(
     ctx: RequestContext,
     message: str,
     recent_messages: list[str] | None = None,
+    *,
+    session_id: str | None = None,
+    messages: list[dict[str, str]] | None = None,
+    active_order_id: str | None = None,
+    active_ticket_id: str | None = None,
+    active_run_id: str | None = None,
 ) -> dict[str, Any]:
-    """Scan a chat message, run read tools, open erasure tickets, or pause HITL runs."""
-    prior = list(recent_messages) if recent_messages else []
-    is_followup = bool(_FOLLOWUP_STATUS_RE.search(message))
+    """Scan a chat turn, preserve thread context, deduplicate tickets/runs, and route desks."""
+    store = get_store()
+    prior_texts = list(recent_messages) if recent_messages else []
+    structured_history: list[dict[str, str]] = []
+    if messages:
+        for item in messages[-8:]:
+            role = str(item.get("role") or "")
+            content = scrub_text_for_handoff(str(item.get("content") or "").strip())
+            if role in {"user", "assistant"} and content:
+                structured_history.append({"role": role, "content": content})
+                prior_texts.append(content)
+
+    # Load server-side Zero-PII thread context when session_id is supplied.
+    thread_state: dict[str, Any] = {}
+    if session_id:
+        thread_state = store.get_thread_context(ctx.tenant_id, session_id) or {}
+
+    pinned_order = active_order_id or thread_state.get("active_order_id")
+    pinned_ticket = active_ticket_id or thread_state.get("active_ticket_id")
+    pinned_run = active_run_id or thread_state.get("active_run_id")
+    last_specialist = thread_state.get("last_specialist")
+    tainted_orders = set(thread_state.get("tainted_order_ids") or [])
+    tainted_third_party = bool(thread_state.get("tainted_third_party", False))
+
     tool_events: list[dict[str, Any]] = []
     addendum_lines: list[str] = []
     created_ticket: dict[str, Any] | None = None
     pending_run: dict[str, Any] | None = None
     policy_chunks: list[dict[str, Any]] = []
+    handoffs_out: list[dict[str, Any]] = []
+    active_agent_out: str | None = last_specialist
+    autonomy_out: str | None = None
+
+    def _persist_thread(
+        *,
+        order_id: str | None = None,
+        ticket_id: str | None = None,
+        run_id: str | None = None,
+        specialist: str | None = None,
+        tainted_orders_next: set[str] | None = None,
+        tainted_flag: bool | None = None,
+    ) -> dict[str, Any]:
+        next_ctx = {
+            "session_id": session_id or "",
+            "active_order_id": order_id if order_id is not None else pinned_order,
+            "active_ticket_id": ticket_id if ticket_id is not None else pinned_ticket,
+            "active_run_id": run_id if run_id is not None else pinned_run,
+            "last_specialist": specialist if specialist is not None else last_specialist,
+            "tainted_order_ids": sorted(
+                tainted_orders_next if tainted_orders_next is not None else tainted_orders
+            ),
+            "tainted_third_party": (
+                tainted_flag if tainted_flag is not None else tainted_third_party
+            ),
+        }
+        if session_id:
+            return store.save_thread_context(ctx.tenant_id, session_id, next_ctx)
+        return next_ctx
 
     gateway = get_gateway_client()
     scan = await gateway.scan_tool_output(
@@ -95,10 +174,37 @@ async def prepare_chat_turn(
             "pending_run": None,
             "policy_chunks": [],
             "system_addendum": "",
+            "thread_context": _persist_thread(),
+            "active_agent": "intake_guard",
+            "handoffs": [],
+            "autonomy_decision": "blocked",
         }
 
-    # 0b. Deterministic third-party PII / order ownership guard
-    if _THIRD_PARTY_SUBJECT_RE.search(message) and _PRIVATE_FIELD_RE.search(message):
+    # Resolve explicit IDs from the current turn first.
+    ticket_match = _TICKET_ID_RE.search(message)
+    order_match = _ORDER_ID_RE.search(message)
+    explicit_ticket = ticket_match.group(1) if ticket_match else None
+    explicit_order = order_match.group(1) if order_match else None
+
+    # 0b. Deterministic + STICKY third-party PII / order ownership guard
+    is_third_party_now = bool(
+        _THIRD_PARTY_SUBJECT_RE.search(message) and _PRIVATE_FIELD_RE.search(message)
+    )
+    candidate_check_order = explicit_order or pinned_order
+    is_tainted_followup = bool(
+        _PRIVATE_FIELD_RE.search(message)
+        and (
+            (candidate_check_order and candidate_check_order in tainted_orders)
+            or (tainted_third_party and not explicit_order)
+        )
+    )
+    if is_third_party_now or is_tainted_followup:
+        if is_third_party_now and explicit_order:
+            tainted_orders.add(explicit_order)
+        saved_ctx = _persist_thread(
+            tainted_orders_next=tainted_orders,
+            tainted_flag=True if is_third_party_now else tainted_third_party,
+        )
         return {
             "blocked": False,
             "matched_rules": ["third_party_pii_guard"],
@@ -121,7 +227,15 @@ async def prepare_chat_turn(
                 "status), and ask the account holder to contact support directly after "
                 "verification."
             ),
+            "thread_context": saved_ctx,
+            "active_agent": "intake_guard",
+            "handoffs": [],
+            "autonomy_decision": "blocked",
         }
+
+    # If the user explicitly names a clean order not in tainted_orders, clear thread taint.
+    if explicit_order and explicit_order not in tainted_orders:
+        tainted_third_party = False
 
     # 1. Policy RAG search scoped to active tenant
     policy_res = await search_policies(
@@ -147,31 +261,37 @@ async def prepare_chat_turn(
         ]
         addendum_lines.append("Relevant tenant policies:\n" + "\n".join(policy_lines))
 
-    # 1b. Ticket status lookup if message (or recent follow-up context) references a ticket ID
-    ticket_match = _TICKET_ID_RE.search(message)
+    # 1b. Resolve active ticket (explicit -> pinned thread context -> recent messages)
     candidate_ticket_id = (
-        ticket_match.group(1)
-        if ticket_match
-        else (_find_recent_id(_TICKET_ID_RE, prior) if is_followup else None)
+        explicit_ticket
+        or pinned_ticket
+        or (
+            _find_recent_id(_TICKET_ID_RE, prior_texts)
+            if _FOLLOWUP_STATUS_RE.search(message)
+            else None
+        )
     )
     matched_ticket_id: str | None = None
+    matched_ticket_obj: dict[str, Any] | None = None
     if candidate_ticket_id:
-        store = get_store()
         found_ticket = store.get_ticket(ctx.tenant_id, candidate_ticket_id)
         if found_ticket is None:
-            tool_events.append(
-                {
-                    "tool": "get_ticket",
-                    "status": "skipped",
-                    "summary": f"Ticket {candidate_ticket_id} not found for active tenant.",
-                }
-            )
-            addendum_lines.append(
-                f"Ticket lookup: '{candidate_ticket_id}' was not found in the active "
-                "tenant's records."
-            )
+            if explicit_ticket:
+                tool_events.append(
+                    {
+                        "tool": "get_ticket",
+                        "status": "skipped",
+                        "summary": f"Ticket {candidate_ticket_id} not found for active tenant.",
+                    }
+                )
+                addendum_lines.append(
+                    f"Ticket lookup: '{candidate_ticket_id}' was not found in the active "
+                    "tenant's records."
+                )
         else:
+            matched_ticket_obj = found_ticket
             matched_ticket_id = str(found_ticket["id"])
+            pinned_ticket = matched_ticket_id
             latest_run = next(
                 (
                     r
@@ -185,38 +305,52 @@ async def prepare_chat_turn(
             decision_comment = (
                 str(latest_run.get("decision_comment") or "").strip() if latest_run else ""
             )
-            status_summary = f"{matched_ticket_id} · status={t_status} · latest_run={run_status}"
+            decided_by = str(latest_run.get("decided_by") or "").strip() if latest_run else ""
+            if latest_run:
+                pinned_run = str(latest_run.get("run_id") or "")
+                last_specialist = (
+                    _specialist_from_handoffs(latest_run.get("handoffs") or []) or last_specialist
+                )
+                active_agent_out = last_specialist
             tool_events.append(
                 {
                     "tool": "get_ticket",
                     "status": "ok",
-                    "summary": status_summary,
+                    "summary": f"{matched_ticket_id} · status={t_status} · latest_run={run_status}",
                 }
             )
+            actor_part = f", decided_by={decided_by}" if decided_by else ""
+            comment_part = f", decision_comment={decision_comment!r}" if decision_comment else ""
             human_hint = (
-                "Tell the user clearly that the manager REJECTED/DECLINED this erasure request; "
+                "Tell the user clearly that the manager REJECTED/DECLINED this deletion request; "
                 "do NOT say it is under review."
                 if t_status == "erasure_rejected" or run_status == "rejected"
                 else (
-                    "Tell the user clearly that the erasure request was APPROVED with a "
+                    "Tell the user clearly that the deletion request was APPROVED with a "
                     "statutory GST/tax/invoicing retention hold; do NOT say it is under review."
                     if t_status == "erasure_approved_retention_hold"
                     else "Report the exact current ticket status shown above."
                 )
             )
-            comment_part = f", decision_comment={decision_comment!r}" if decision_comment else ""
             addendum_lines.append(
                 f"Verified record — ticket {matched_ticket_id} "
                 f"({found_ticket.get('subject')!r}): status={t_status}, "
-                f"decision_state={run_status}{comment_part}. {human_hint}"
+                f"decision_state={run_status}{actor_part}{comment_part}. {human_hint}"
             )
+            # Surface existing paused approval run inline without duplicating it.
+            if latest_run and run_status == "interrupted" and latest_run.get("pending_action"):
+                pending_run = _pending_run_payload(latest_run)
+                autonomy_out = "needs_signoff"
 
-    # 2. Order & payout lookup if message (or recent follow-up context) references an order ID
-    order_match = _ORDER_ID_RE.search(message)
+    # 2. Resolve active order (explicit -> pinned thread context -> recent messages)
     candidate_order = (
-        order_match.group(1)
-        if order_match
-        else (_find_recent_id(_ORDER_ID_RE, prior) if is_followup else None)
+        explicit_order
+        or pinned_order
+        or (
+            _find_recent_id(_ORDER_ID_RE, prior_texts)
+            if _FOLLOWUP_STATUS_RE.search(message)
+            else None
+        )
     )
     matched_order_id: str | None = None
     matched_customer_id: str | None = None
@@ -225,18 +359,21 @@ async def prepare_chat_turn(
         order_res = await get_order(ctx.tenant_id, candidate_order, request_id=ctx.request_id)
         order_data = order_res.get("data") or {}
         if order_data.get("error") == "not_found":
-            tool_events.append(
-                {
-                    "tool": "get_order",
-                    "status": "skipped",
-                    "summary": f"Order {candidate_order} not found for active tenant.",
-                }
-            )
-            addendum_lines.append(
-                f"Order lookup: '{candidate_order}' was not found in the active tenant's records."
-            )
+            if explicit_order:
+                tool_events.append(
+                    {
+                        "tool": "get_order",
+                        "status": "skipped",
+                        "summary": f"Order {candidate_order} not found for active tenant.",
+                    }
+                )
+                addendum_lines.append(
+                    f"Order lookup: '{candidate_order}' was not found in the active "
+                    "tenant's records."
+                )
         else:
             matched_order_id = str(order_data.get("id") or candidate_order)
+            pinned_order = matched_order_id
             matched_customer_id = str(order_data.get("customer_id") or "") or None
             matched_order_status = str(order_data.get("status") or "") or None
             payout_res = await get_payout_status(
@@ -258,7 +395,7 @@ async def prepare_chat_turn(
                 " This order has already been refunded and the payout is reversed. "
                 "Tell the user plainly that the refund is already approved and completed — "
                 "do NOT say it is waiting for approval."
-                if matched_order_status == "refunded"
+                if matched_order_status in {"refunded", "refund_approved"}
                 else ""
             )
             addendum_lines.append(
@@ -268,9 +405,13 @@ async def prepare_chat_turn(
                 f"payout status is {payout_data.get('payout_status')}.{order_hint}"
             )
 
-    # 3. DPDP erasure / deletion request -> open a real retention-aware ticket
-    #    (skip creating a duplicate if the user is checking an existing ticket ID)
-    if _ERASURE_INTENT_RE.search(message) and not matched_ticket_id:
+    # 3. Data erasure / deletion request -> open a ticket ONLY if none is already active in thread
+    has_active_erasure = bool(
+        matched_ticket_obj
+        and str(matched_ticket_obj.get("id", "")).startswith("tkt_dsr_")
+        and not _NEW_REQUEST_RE.search(message)
+    )
+    if _ERASURE_INTENT_RE.search(message) and not has_active_erasure and not explicit_ticket:
         erasure_out = await create_erasure_request(
             tenant_id=ctx.tenant_id,
             body=message,
@@ -280,6 +421,7 @@ async def prepare_chat_turn(
             request_id=ctx.request_id,
         )
         tkt = erasure_out["ticket"]
+        pinned_ticket = tkt["id"]
         created_ticket = {
             "id": tkt["id"],
             "subject": tkt["subject"],
@@ -296,8 +438,6 @@ async def prepare_chat_turn(
                 "ticket_id": tkt["id"],
             }
         )
-        # Immediately start a HITL-paused LangGraph run so managers can Approve / Decline
-        # either directly inside /chat or from the /ops Support Queue.
         erasure_run = await get_runner().start_run(
             tenant_id=ctx.tenant_id,
             ticket_id=tkt["id"],
@@ -305,15 +445,17 @@ async def prepare_chat_turn(
             role=ctx.role,
             request_id=ctx.request_id,
             user_message=message,
+            session_id=session_id,
+            conversation_history=structured_history,
+            previous_specialist="dpdp_compliance",
         )
+        pinned_run = erasure_run.run_id
+        handoffs_out = [h.model_dump() for h in erasure_run.handoffs]
+        last_specialist = _specialist_from_handoffs(handoffs_out) or "dpdp_compliance"
+        active_agent_out = last_specialist
+        autonomy_out = erasure_run.autonomy_decision
         if erasure_run.status == "interrupted" and erasure_run.pending_action is not None:
-            pending_run = {
-                "run_id": erasure_run.run_id,
-                "ticket_id": erasure_run.ticket_id,
-                "status": erasure_run.status,
-                "risk_tier": erasure_run.risk_tier,
-                "pending_action": erasure_run.pending_action.model_dump(),
-            }
+            pending_run = _pending_run_payload(erasure_run)
             tool_events.append(
                 {
                     "tool": "hitl_gate",
@@ -334,15 +476,16 @@ async def prepare_chat_turn(
                 f"{STATUTORY_RETENTION_NOTE}"
             )
 
-    # 4. Write-action intent on a matched tenant order -> start real paused approval run
-    #    unless the order is already refunded.
+    # 4. Write-action intent on a matched tenant order -> reuse active paused run or start one.
+    already_refunded_intent = (
+        matched_order_status in {"refunded", "refund_approved"} and "refund" in message.lower()
+    )
     if (
         matched_order_id
         and _WRITE_INTENT_RE.search(message)
         and not created_ticket
-        and not (matched_order_status == "refunded" and "refund" in message.lower())
+        and not already_refunded_intent
     ):
-        store = get_store()
         matching_ticket = next(
             (
                 t
@@ -352,35 +495,79 @@ async def prepare_chat_turn(
             None,
         )
         if matching_ticket:
-            run = await get_runner().start_run(
-                tenant_id=ctx.tenant_id,
-                ticket_id=matching_ticket["id"],
-                user_id=ctx.user_id,
-                role=ctx.role,
-                request_id=ctx.request_id,
-                user_message=message,
+            pinned_ticket = str(matching_ticket["id"])
+            existing_active = next(
+                (
+                    r
+                    for r in store.list_runs(ctx.tenant_id)
+                    if r.get("ticket_id") == matching_ticket["id"]
+                    and r.get("status") == "interrupted"
+                    and r.get("pending_action")
+                ),
+                None,
             )
-            if run.status == "interrupted" and run.pending_action is not None:
-                pending_run = {
-                    "run_id": run.run_id,
-                    "ticket_id": run.ticket_id,
-                    "status": run.status,
-                    "risk_tier": run.risk_tier,
-                    "pending_action": run.pending_action.model_dump(),
-                }
+            if existing_active is not None:
+                # Keep existing pending request instead of creating duplicates.
+                pending_run = _pending_run_payload(existing_active)
+                pinned_run = str(existing_active["run_id"])
+                handoffs_out = list(existing_active.get("handoffs") or [])
+                last_specialist = _specialist_from_handoffs(handoffs_out) or last_specialist
+                active_agent_out = last_specialist
+                autonomy_out = "needs_signoff"
                 tool_events.append(
                     {
                         "tool": "hitl_gate",
                         "status": "interrupted",
-                        "summary": "Waiting for manager approval before processing.",
+                        "summary": "Existing request is already waiting for manager approval.",
                     }
                 )
                 addendum_lines.append(
-                    "Verified update — this request has been queued for manager approval and "
-                    "has NOT been completed yet. Tell the user in plain everyday language that "
-                    "a manager needs to review and approve it before anything is processed."
+                    "Verified update — there is already a pending manager approval request "
+                    f"for order {matched_order_id}. Do NOT say a new request was created; "
+                    "tell the user plainly that the existing request is still waiting for "
+                    "a manager to approve or decline it."
                 )
+            else:
+                run = await get_runner().start_run(
+                    tenant_id=ctx.tenant_id,
+                    ticket_id=matching_ticket["id"],
+                    user_id=ctx.user_id,
+                    role=ctx.role,
+                    request_id=ctx.request_id,
+                    user_message=message,
+                    session_id=session_id,
+                    conversation_history=structured_history,
+                    previous_specialist=last_specialist,
+                )
+                pinned_run = run.run_id
+                handoffs_out = [h.model_dump() for h in run.handoffs]
+                last_specialist = _specialist_from_handoffs(handoffs_out) or last_specialist
+                active_agent_out = last_specialist
+                autonomy_out = run.autonomy_decision
+                if run.status == "interrupted" and run.pending_action is not None:
+                    pending_run = _pending_run_payload(run)
+                    tool_events.append(
+                        {
+                            "tool": "hitl_gate",
+                            "status": "interrupted",
+                            "summary": "Waiting for manager approval before processing.",
+                        }
+                    )
+                    addendum_lines.append(
+                        "Verified update — this request has been queued for manager approval "
+                        "and has NOT been completed yet. Tell the user in plain everyday "
+                        "language that a manager needs to review and approve it before "
+                        "anything is processed."
+                    )
 
+    saved_ctx = _persist_thread(
+        order_id=pinned_order,
+        ticket_id=pinned_ticket,
+        run_id=pinned_run,
+        specialist=last_specialist,
+        tainted_orders_next=tainted_orders,
+        tainted_flag=tainted_third_party,
+    )
     return {
         "blocked": False,
         "matched_rules": [],
@@ -389,4 +576,8 @@ async def prepare_chat_turn(
         "pending_run": pending_run,
         "policy_chunks": policy_chunks,
         "system_addendum": "\n\n".join(addendum_lines),
+        "thread_context": saved_ctx,
+        "active_agent": active_agent_out,
+        "handoffs": handoffs_out,
+        "autonomy_decision": autonomy_out,
     }

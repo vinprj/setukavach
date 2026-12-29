@@ -368,6 +368,9 @@ class OpsAgentRunner:
         role: str = "agent",
         request_id: str | None = None,
         user_message: str | None = None,
+        session_id: str | None = None,
+        conversation_history: list[dict[str, str]] | None = None,
+        previous_specialist: str | None = None,
     ) -> RunResponse:
         store = get_store()
         if store.get_ticket(tenant_id, ticket_id) is None:
@@ -383,8 +386,11 @@ class OpsAgentRunner:
             "user_id": user_id,
             "role": role,
             "request_id": req_id,
+            "session_id": session_id,
             "vault_request_id": req_id,
             "user_message": user_message or "",
+            "conversation_history": list(conversation_history or [])[-6:],
+            "previous_specialist": previous_specialist,
             "trace": [],
             "handoffs": [],
             "active_agent": "intake_guard",

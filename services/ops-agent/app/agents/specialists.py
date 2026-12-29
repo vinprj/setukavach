@@ -69,12 +69,13 @@ def _parse_planner_json(raw_content: str) -> dict[str, Any]:
 
 
 def _classify_specialist(state: OpsGraphState) -> tuple[str, str]:
-    """Deterministic Supervisor router selecting one specialist agent."""
+    """Thread-aware Supervisor router selecting one specialist agent."""
     facts = state.get("masked_facts") or {}
     ticket = state.get("ticket") or {}
     subject = str(ticket.get("subject") or "")
     body = str(ticket.get("body") or "")
     user_msg = str(state.get("user_message") or "")
+    previous = state.get("previous_specialist")
     # Route strictly on customer/ticket intent — never on attached policy snippets.
     combined = f"{subject} {body} {user_msg}".lower()
 
@@ -90,11 +91,21 @@ def _classify_specialist(state: OpsGraphState) -> tuple[str, str]:
     ):
         return (
             "risk_fraud",
-            "Fraud signal or bank/UPI change requires Risk & Fraud specialist.",
+            "Fraud signal or bank/UPI change requires Risk & Fraud desk.",
+        )
+    refund_terms = ("refund", "wapas", "double charge", "payout", "utr", "settlement", "order")
+    if not any(k in combined for k in refund_terms) and previous in {
+        "payments",
+        "risk_fraud",
+        "dpdp_compliance",
+    }:
+        return (
+            str(previous),
+            f"Follow-up kept with active {str(previous).replace('_', ' ')} desk.",
         )
     return (
         "payments",
-        "Order, payout, reconciliation, or refund intent routed to Payments specialist.",
+        "Order, payout, reconciliation, or refund intent routed to Payments & UPI desk.",
     )
 
 
@@ -368,8 +379,22 @@ async def _run_specialist(
         # Keep ONLY opaque token in context metadata (Zero-PII proxy invariant).
         "requested_upi": extract_upi_token(redacted_context),
     }
+    # Include last 6 redacted conversation turns so specialists understand follow-ups.
+    history_turns = state.get("conversation_history") or []
+    safe_history: list[dict[str, str]] = []
+    for turn in history_turns[-6:]:
+        if not isinstance(turn, dict):
+            continue
+        role = str(turn.get("role") or "")
+        content_raw = str(turn.get("content") or "").strip()
+        if role in {"user", "assistant"} and content_raw:
+            safe_history.append(
+                {"role": role, "content": scrub_text_for_handoff(content_raw)[:400]}
+            )
+
     messages = [
         {"role": "system", "content": role_prompt},
+        *safe_history,
         {
             "role": "user",
             "content": (

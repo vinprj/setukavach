@@ -115,6 +115,20 @@ CREATE TABLE IF NOT EXISTS public.audit_events (
   action text NOT NULL
 );
 
+-- Zero-PII multi-turn thread pins scoped by (tenant_id, session_id).
+CREATE TABLE IF NOT EXISTS public.chat_threads (
+  tenant_id text NOT NULL REFERENCES public.orgs(id) ON DELETE CASCADE,
+  session_id text NOT NULL,
+  active_order_id text,
+  active_ticket_id text,
+  active_run_id text,
+  last_specialist text,
+  tainted_order_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+  tainted_third_party boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, session_id)
+);
+
 -- Seed Tenants (matching CONTRACTS.md)
 INSERT INTO public.orgs (id, slug, name) VALUES
   ('11111111-1111-1111-1111-111111111111', 'acme-finops', 'Acme FinOps'),

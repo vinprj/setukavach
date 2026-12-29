@@ -129,10 +129,31 @@ class RunResponse(BaseModel):
     handoffs: list[AgentHandoff] = Field(default_factory=list)
 
 
+class ChatTurnMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ThreadContext(BaseModel):
+    session_id: str
+    active_order_id: str | None = None
+    active_ticket_id: str | None = None
+    active_run_id: str | None = None
+    last_specialist: str | None = None
+    tainted_order_ids: list[str] = Field(default_factory=list)
+    tainted_third_party: bool = False
+    updated_at: str | None = None
+
+
 class ChatPrepareRequest(BaseModel):
     message: str
     tenant_id: str | None = None
+    session_id: str | None = None
+    messages: list[ChatTurnMessage] = Field(default_factory=list)
     recent_messages: list[str] = Field(default_factory=list)
+    active_order_id: str | None = None
+    active_ticket_id: str | None = None
+    active_run_id: str | None = None
 
 
 class ChatPrepareResponse(BaseModel):
@@ -143,3 +164,7 @@ class ChatPrepareResponse(BaseModel):
     pending_run: dict[str, Any] | None = None
     policy_chunks: list[dict[str, Any]] = Field(default_factory=list)
     system_addendum: str = ""
+    thread_context: dict[str, Any] | None = None
+    active_agent: str | None = None
+    handoffs: list[dict[str, Any]] = Field(default_factory=list)
+    autonomy_decision: str | None = None

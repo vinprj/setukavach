@@ -299,6 +299,11 @@ def create_app() -> FastAPI:
             scoped_ctx,
             body.message,
             recent_messages=body.recent_messages,
+            session_id=body.session_id,
+            messages=[m.model_dump() for m in body.messages],
+            active_order_id=body.active_order_id,
+            active_ticket_id=body.active_ticket_id,
+            active_run_id=body.active_run_id,
         )
         return ChatPrepareResponse.model_validate(result)
 

@@ -16,8 +16,11 @@ class OpsGraphState(TypedDict, total=False):
     user_id: str
     role: str
     request_id: str
+    session_id: str | None
     vault_request_id: str
     user_message: str
+    conversation_history: list[dict[str, str]]
+    previous_specialist: str | None
     ticket: dict[str, Any]
     order: dict[str, Any]
     kyc: dict[str, Any]

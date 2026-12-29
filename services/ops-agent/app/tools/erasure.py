@@ -32,9 +32,9 @@ async def create_erasure_request(
     )
 
     subject_suffix = f" (Order {order_id})" if order_id else ""
-    subject = f"DPDP Erasure Request — Retention Review{subject_suffix}"
+    subject = f"Data Deletion Request — Retention Review{subject_suffix}"
     ticket_body = (
-        f"Source: DPDP Chat ({requested_by})\n"
+        f"Source: Privacy Chat ({requested_by})\n"
         f"Redacted request: {redacted.redacted_text}\n\n"
         f"Compliance note: {STATUTORY_RETENTION_NOTE}\n"
         "Next step: Verify caller identity before erasing eligible data or sharing invoices."
