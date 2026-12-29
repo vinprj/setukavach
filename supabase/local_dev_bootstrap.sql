@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS public.chat_threads (
   tainted_order_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
   tainted_third_party boolean NOT NULL DEFAULT false,
   updated_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL DEFAULT (now() + interval '24 hours'),
   PRIMARY KEY (tenant_id, session_id)
 );
 

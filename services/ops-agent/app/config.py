@@ -71,6 +71,9 @@ class Settings:
     auto_refund_limit_inr: float = field(
         default_factory=lambda: float(os.getenv("AUTO_REFUND_LIMIT_INR", "500"))
     )
+    thread_state_ttl_seconds: int = field(
+        default_factory=lambda: max(60, int(os.getenv("THREAD_STATE_TTL_SECONDS", "86400")))
+    )
     internal_vault_secret: str | None = field(
         default_factory=lambda: os.getenv("INTERNAL_VAULT_SECRET", "").strip() or None
     )

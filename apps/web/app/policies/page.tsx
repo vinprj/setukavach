@@ -238,7 +238,8 @@ export default function PoliciesPage() {
             Privacy and data retention
           </h2>
           <p className="text-xs text-[var(--text-secondary)]">
-            Controls aligned with data minimization so customer details are not kept longer
+            Controls aligned with data minimization and pseudonymization (reversible virtual
+          tokens under Rule 6(1)(a), never permanent anonymization) so customer details are not kept longer
             than needed.
           </p>
         </div>

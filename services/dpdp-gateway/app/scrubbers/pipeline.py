@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
+import struct
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -71,7 +72,18 @@ def _resolve_overlaps(matches: list[RawMatch]) -> list[RawMatch]:
 
 
 def _mint_token(entity_type: EntityType, canonical_value: str, salt: bytes) -> str:
-    digest = hashlib.sha256(salt + b"|" + entity_type.encode() + b"|" + canonical_value.encode())
+    type_bytes = entity_type.encode("utf-8")
+    value_bytes = canonical_value.encode("utf-8")
+    # Length-prefixed framing prevents delimiter collisions across type/value boundaries.
+    framed = (
+        struct.pack(">I", len(salt))
+        + salt
+        + struct.pack(">I", len(type_bytes))
+        + type_bytes
+        + struct.pack(">I", len(value_bytes))
+        + value_bytes
+    )
+    digest = hashlib.sha256(framed)
     hex6 = digest.hexdigest()[:6]
     return f"[PII_{entity_type}_{hex6}]"
 

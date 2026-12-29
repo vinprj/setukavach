@@ -810,19 +810,35 @@ class MemoryDemoStore:
             self._data["audit_events"].append(payload)
 
     def get_thread_context(self, tenant_id: str, session_id: str) -> dict[str, Any] | None:
+        from datetime import datetime
+
         with self._lock:
             threads = self._data.setdefault("chat_threads", {})
             rec = threads.get((tenant_id, session_id))
-            return copy.deepcopy(rec) if rec is not None else None
+            if rec is None:
+                return None
+            exp = rec.get("expires_at")
+            if exp:
+                try:
+                    if datetime.fromisoformat(str(exp)) <= datetime.now(UTC):
+                        threads.pop((tenant_id, session_id), None)
+                        return None
+                except ValueError:
+                    pass
+            return copy.deepcopy(rec)
 
     def save_thread_context(
         self, tenant_id: str, session_id: str, context: dict[str, Any]
     ) -> dict[str, Any]:
+        from datetime import datetime, timedelta
+
+        ttl = get_settings().thread_state_ttl_seconds
         with self._lock:
             threads = self._data.setdefault("chat_threads", {})
             saved = copy.deepcopy(context)
             saved["session_id"] = session_id
             saved["updated_at"] = utc_now_iso()
+            saved["expires_at"] = (datetime.now(UTC) + timedelta(seconds=ttl)).isoformat()
             threads[(tenant_id, session_id)] = saved
             return copy.deepcopy(saved)
 
@@ -1335,29 +1351,53 @@ class PostgresStore:
             conn.commit()
 
     def get_thread_context(self, tenant_id: str, session_id: str) -> dict[str, Any] | None:
+        from datetime import datetime
+
         try:
             with self._connect() as conn, conn.cursor() as cur:
                 self._set_tenant(cur, tenant_id)
                 cur.execute(
+                    "DELETE FROM chat_threads "
+                    "WHERE tenant_id = %s AND expires_at IS NOT NULL AND expires_at <= now()",
+                    (tenant_id,),
+                )
+                cur.execute(
                     "SELECT session_id, active_order_id, active_ticket_id, active_run_id, "
-                    "last_specialist, tainted_order_ids, tainted_third_party, updated_at "
-                    "FROM chat_threads WHERE tenant_id = %s AND session_id = %s",
+                    "last_specialist, tainted_order_ids, tainted_third_party, "
+                    "updated_at, expires_at "
+                    "FROM chat_threads "
+                    "WHERE tenant_id = %s AND session_id = %s "
+                    "AND (expires_at IS NULL OR expires_at > now())",
                     (tenant_id, session_id),
                 )
                 row = cur.fetchone()
+                conn.commit()
                 if not row:
                     return None
                 return self._serialize_row(dict(row))
         except Exception:
             fallback = getattr(self, "_thread_fallback", {})
             rec = fallback.get((tenant_id, session_id))
-            return copy.deepcopy(rec) if rec is not None else None
+            if rec is None:
+                return None
+            exp = rec.get("expires_at")
+            if exp:
+                try:
+                    if datetime.fromisoformat(str(exp)) <= datetime.now(UTC):
+                        fallback.pop((tenant_id, session_id), None)
+                        return None
+                except ValueError:
+                    pass
+            return copy.deepcopy(rec)
 
     def save_thread_context(
         self, tenant_id: str, session_id: str, context: dict[str, Any]
     ) -> dict[str, Any]:
         import json
+        from datetime import datetime, timedelta
 
+        ttl = get_settings().thread_state_ttl_seconds
+        expires_at = (datetime.now(UTC) + timedelta(seconds=ttl)).isoformat()
         saved = {
             "session_id": session_id,
             "active_order_id": context.get("active_order_id"),
@@ -1367,6 +1407,7 @@ class PostgresStore:
             "tainted_order_ids": list(dict.fromkeys(context.get("tainted_order_ids") or [])),
             "tainted_third_party": bool(context.get("tainted_third_party", False)),
             "updated_at": utc_now_iso(),
+            "expires_at": expires_at,
         }
         try:
             with self._connect() as conn, conn.cursor() as cur:
@@ -1374,8 +1415,9 @@ class PostgresStore:
                 cur.execute(
                     "INSERT INTO chat_threads "
                     "(tenant_id, session_id, active_order_id, active_ticket_id, active_run_id, "
-                    "last_specialist, tainted_order_ids, tainted_third_party, updated_at) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, now()) "
+                    "last_specialist, tainted_order_ids, tainted_third_party, "
+                    "updated_at, expires_at) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, now(), %s) "
                     "ON CONFLICT (tenant_id, session_id) DO UPDATE SET "
                     "active_order_id=EXCLUDED.active_order_id, "
                     "active_ticket_id=EXCLUDED.active_ticket_id, "
@@ -1383,7 +1425,7 @@ class PostgresStore:
                     "last_specialist=EXCLUDED.last_specialist, "
                     "tainted_order_ids=EXCLUDED.tainted_order_ids, "
                     "tainted_third_party=EXCLUDED.tainted_third_party, "
-                    "updated_at=now()",
+                    "updated_at=now(), expires_at=EXCLUDED.expires_at",
                     (
                         tenant_id,
                         session_id,
@@ -1393,6 +1435,7 @@ class PostgresStore:
                         saved["last_specialist"],
                         json.dumps(saved["tainted_order_ids"]),
                         saved["tainted_third_party"],
+                        expires_at,
                     ),
                 )
                 conn.commit()

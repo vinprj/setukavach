@@ -122,15 +122,28 @@ async def prepare_chat_turn(
 ) -> dict[str, Any]:
     """Scan a chat turn, preserve thread context, deduplicate tickets/runs, and route desks."""
     store = get_store()
+    gateway = get_gateway_client()
     prior_texts = list(recent_messages) if recent_messages else []
     structured_history: list[dict[str, str]] = []
     if messages:
-        for item in messages[-8:]:
+        for item in messages[-6:]:
             role = str(item.get("role") or "")
-            content = scrub_text_for_handoff(str(item.get("content") or "").strip())
-            if role in {"user", "assistant"} and content:
-                structured_history.append({"role": role, "content": content})
-                prior_texts.append(content)
+            raw_content = str(item.get("content") or "").strip()[:280]
+            if role not in {"user", "assistant"} or not raw_content:
+                continue
+            # Use post-gateway redaction (not regex fallback alone) for history passed to desks.
+            try:
+                redacted = await gateway.redact(
+                    raw_content,
+                    tenant_id=ctx.tenant_id,
+                    request_id=ctx.request_id,
+                    store_vault=False,
+                )
+                safe_content = redacted.redacted_text[:280]
+            except Exception:
+                safe_content = scrub_text_for_handoff(raw_content)[:280]
+            structured_history.append({"role": role, "content": safe_content})
+            prior_texts.append(safe_content)
 
     # Load server-side Zero-PII thread context when session_id is supplied.
     thread_state: dict[str, Any] = {}
@@ -179,7 +192,6 @@ async def prepare_chat_turn(
             return store.save_thread_context(ctx.tenant_id, session_id, next_ctx)
         return next_ctx
 
-    gateway = get_gateway_client()
     scan = await gateway.scan_tool_output(
         message,
         tenant_id=ctx.tenant_id,

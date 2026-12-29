@@ -130,6 +130,9 @@ Single source of truth for all swarm workers. Do not deviate without posting to 
   - `reconcile_order_status` (unflagged) and `approve_refund` (`<= ₹500`, `risk_flag=false`, `kyc_status=verified`) may mint an `auto_low_risk` HMAC execution token and auto-resolve.
   - `approve_refund` (`> ₹500` or flagged/unverified), `update_bank_upi`, `flag_fraud`, and `process_erasure_request` ALWAYS pause for human `approver` sign-off (`100%`).
 - **Zero-PII Tool Proxy (`POST /v1/vault/resolve`)**:
+  - Uses **pseudonymization** (reversible virtual tokens `[PII_...]` under DPDP Rule 6(1)(a), not irreversible anonymization).
+  - Session-scoped token salt uses a domain-separated HMAC subkey derived from `VAULT_MASTER_KEY` with unambiguous JSON/length-prefixed framing.
+  - Redis vault entries expire after `VAULT_TTL_SECONDS` (`300s` default); thread context expires after `THREAD_STATE_TTL_SECONDS` (`86400s` default), failing closed cleanly if a vault token has expired.
   - Internal-only `dpdp-gateway` endpoint guarded by `X-Internal-Service-Key` (`INTERNAL_VAULT_SECRET`) and AES-256-GCM `(tenant_id, request_id)` AAD binding.
   - Agents, `handoffs`, `trace`, and `pending_action.args` carry ONLY opaque `[PII_...]` tokens; plaintext is resolved strictly inside `execute_write_node` after HMAC verification and never logged or returned.
 - **Additional Release Gates (`evals/runner.py`)**:

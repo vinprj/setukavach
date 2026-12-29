@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-29T03:57:23.033214Z",
+  "generated_at": "2026-12-29T04:02:12.098279Z",
   "mode": "mock",
   "overall_passed": true,
   "gates": [
@@ -52,7 +52,7 @@
       "id": "gateway_latency_p95_ms",
       "label": "Gateway Added Latency (p95, memory vault)",
       "target": "< 150 ms",
-      "value": 0.99,
+      "value": 2.55,
       "unit": "ms",
       "passed": true,
       "sample_count": 100
@@ -127,9 +127,9 @@
     },
     "latency": {
       "vault_mode": "memory",
-      "p50_ms": 0.75,
-      "p95_ms": 0.99,
-      "p99_ms": 1.19,
+      "p50_ms": 1.72,
+      "p95_ms": 2.55,
+      "p99_ms": 3.25,
       "iterations": 100
     }
   }

@@ -72,20 +72,22 @@ def _resolve_session_salt(
     tenant_id: str,
     session_id: str | None,
 ) -> bytes:
-    """Return a deterministic per-(tenant, session) salt when session_id is supplied.
+    """Return a deterministic per-(tenant, session) salt using a dedicated derived subkey.
 
-    Keeps `[PII_...]` placeholders consistent across turns within one thread while
-    remaining completely unlinkable across different sessions or tenants.
+    Derives a domain-separated subkey from `vault_master_key` and encodes
+    `(tenant_id, session_id)` with unambiguous canonical JSON framing so delimiter
+    collisions are impossible.
     """
     clean = (session_id or "").strip()
     if not clean:
         return secrets.token_bytes(16)
-    digest = hmac.new(
+    subkey = hmac.new(
         cfg.vault_master_key,
-        f"{tenant_id}|{clean}".encode(),
+        b"setukavach:token-salt:v1",
         hashlib.sha256,
     ).digest()
-    return digest[:16]
+    framed = json.dumps([tenant_id, clean], separators=(",", ":")).encode("utf-8")
+    return hmac.new(subkey, framed, hashlib.sha256).digest()[:16]
 
 
 def _parse_rehydrate_header(value: str | None) -> bool:

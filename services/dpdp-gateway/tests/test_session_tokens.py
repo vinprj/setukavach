@@ -68,3 +68,44 @@ def test_absent_session_uses_random_per_request_salt() -> None:
             json={"text": "UPI priya.nair@ybl"},
         ).json()["entities"][0]["token"]
         assert t1 != t2
+
+
+def test_cross_format_canonicalization_produces_identical_tokens() -> None:
+    from app.scrubbers.indian_pii import compute_verhoeff_check_digit
+
+    base = "45678901234"
+    aadhaar = f"{base}{compute_verhoeff_check_digit(base)}"
+    spaced = f"{aadhaar[:4]} {aadhaar[4:8]} {aadhaar[8:]}"
+
+    with _make_client() as client:
+        headers = {"X-Tenant-Id": ORG_A, "X-Session-Id": "sess_canon"}
+
+        def _tok(text: str, ent_type: str) -> str:
+            r = client.post("/v1/redact", headers=headers, json={"text": text})
+            assert r.status_code == 200
+            return next(e["token"] for e in r.json()["entities"] if e["type"] == ent_type)
+
+        # Phone formats
+        p1 = _tok("Call +91 98201-44512", "PHONE")
+        p2 = _tok("Call 9820144512", "PHONE")
+        p3 = _tok("Call 098201 44512", "PHONE")
+        assert p1 == p2 == p3
+
+        # UPI case insensitivity
+        u1 = _tok("UPI Priya.Nair@YBL", "UPI")
+        u2 = _tok("UPI priya.nair@ybl", "UPI")
+        assert u1 == u2
+
+        # Aadhaar spaced vs compact
+        a1 = _tok(f"Aadhaar {spaced}", "AADHAAR")
+        a2 = _tok(f"Aadhaar {aadhaar}", "AADHAAR")
+        assert a1 == a2
+
+
+def test_session_salt_uses_unambiguous_framing() -> None:
+    from app.main import _resolve_session_salt
+
+    cfg = Settings(dpdp_env="test", llm_provider="mock", use_memory_vault=True)
+    s1 = _resolve_session_salt(cfg, "tenant|a", "sess")
+    s2 = _resolve_session_salt(cfg, "tenant", "a|sess")
+    assert s1 != s2
