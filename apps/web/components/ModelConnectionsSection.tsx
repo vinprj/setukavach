@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Play,
   Plus,
   RefreshCw,
   Trash2,
@@ -57,6 +58,10 @@ export function ModelConnectionsSection({
   const [showKey, setShowKey] = useState(false)
   const [testing, setTesting] = useState(false)
   const [testingRowId, setTestingRowId] = useState<string | null>(null)
+  const [pingingRowId, setPingingRowId] = useState<string | null>(null)
+  const [rowPingResult, setRowPingResult] = useState<
+    Record<string, { ok: boolean; text: string; model?: string; latencyMs?: number }>
+  >({})
   const [testResult, setTestResult] = useState<TestResultState | null>(null)
 
   useEffect(() => {
@@ -211,6 +216,7 @@ export function ModelConnectionsSection({
       c.id === conn.id
         ? {
             ...c,
+            model: c.model || res.models[0] || '',
             lastTestedAt: new Date().toISOString(),
             lastTestOk: res.ok,
             lastModels: res.models.length > 0 ? res.models : c.lastModels,
@@ -220,6 +226,92 @@ export function ModelConnectionsSection({
     persistConnections(updated, activeId)
     setTestingRowId(null)
     showToast(`${conn.name}: ${res.message}`, res.ok ? 'success' : 'error')
+  }
+
+  const handleModelChange = (conn: LlmConnection, nextModel: string) => {
+    const updated = connections.map((c) =>
+      c.id === conn.id ? { ...c, model: nextModel } : c
+    )
+    persistConnections(updated, activeId)
+    setRowPingResult((prev) => {
+      const copy = { ...prev }
+      delete copy[conn.id]
+      return copy
+    })
+    showToast(`${conn.name}: selected ${nextModel}`, 'default')
+  }
+
+  const handlePingModel = async (conn: LlmConnection) => {
+    const targetModel = conn.model.trim()
+    if (!targetModel) {
+      showToast('Pick or discover a model first', 'error')
+      return
+    }
+    const key = loadSessionApiKey(conn.id)
+    setPingingRowId(conn.id)
+    const started = Date.now()
+    try {
+      const res = await apiFetch('/api/sandbox/chat', profile, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: [
+            {
+              role: 'user',
+              content: 'Health ping: reply briefly with OK and your model name.',
+            },
+          ],
+          system_prompt: 'Reply with a single short sentence confirming you are online.',
+          temperature: 0,
+          rehydrate: false,
+          stream: false,
+          connection: {
+            provider: conn.provider,
+            base_url: conn.baseUrl || undefined,
+            model: targetModel,
+            api_key: key || undefined,
+          },
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      const latencyMs =
+        typeof data?.latency_ms === 'number' ? data.latency_ms : Date.now() - started
+      if (!res.ok) {
+        const msg = data?.error?.message ?? `Inference failed (HTTP ${res.status})`
+        setRowPingResult((prev) => ({
+          ...prev,
+          [conn.id]: { ok: false, text: msg, latencyMs },
+        }))
+        showToast(`${targetModel}: ${msg}`, 'error')
+        return
+      }
+      const returnedModel =
+        typeof data?.model === 'string' && data.model.trim() ? data.model : targetModel
+      const replyPreview = String(data?.choices?.[0]?.message?.content ?? '')
+        .trim()
+        .slice(0, 80)
+      setRowPingResult((prev) => ({
+        ...prev,
+        [conn.id]: {
+          ok: true,
+          model: returnedModel,
+          latencyMs,
+          text: replyPreview || 'Model responded cleanly.',
+        },
+      }))
+      showToast(`Active model verified: ${returnedModel}`, 'success')
+    } catch {
+      setRowPingResult((prev) => ({
+        ...prev,
+        [conn.id]: {
+          ok: false,
+          text: 'Could not reach inference endpoint via privacy gateway.',
+        },
+      }))
+      showToast('Inference test failed', 'error')
+    } finally {
+      setPingingRowId(null)
+    }
   }
 
   const handleRemove = (conn: LlmConnection) => {
@@ -459,66 +551,150 @@ export function ModelConnectionsSection({
               const sessionKeyPresent = Boolean(loadSessionApiKey(conn.id))
               const preset = getPresetMeta(conn.preset)
               const needsKeyReentry = preset.requiresApiKey && !sessionKeyPresent
+              const modelOptions = Array.from(
+                new Set(
+                  [
+                    ...(conn.model ? [conn.model] : []),
+                    ...((conn.lastModels ?? []).filter((m) => !/embed/i.test(m))),
+                  ].filter(Boolean)
+                )
+              )
+              const ping = rowPingResult[conn.id]
               return (
                 <div
                   key={conn.id}
-                  className="flex flex-wrap items-center justify-between gap-4 px-6 py-4"
+                  className="space-y-3 px-6 py-4"
                 >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-[var(--text-primary)]">
-                        {conn.name}
-                      </span>
-                      <StatusBadge tone="zinc">{preset.label}</StatusBadge>
-                      {isActive && <StatusBadge tone="emerald">Active</StatusBadge>}
-                      {conn.lastTestOk === true && (
-                        <StatusBadge tone="teal">Verified</StatusBadge>
-                      )}
-                      {conn.lastTestOk === false && (
-                        <StatusBadge tone="rose">Unreachable</StatusBadge>
-                      )}
-                      {needsKeyReentry && (
-                        <StatusBadge tone="amber">Key cleared (new tab)</StatusBadge>
-                      )}
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-[var(--text-primary)]">
+                          {conn.name}
+                        </span>
+                        <StatusBadge tone="zinc">{preset.label}</StatusBadge>
+                        {isActive && <StatusBadge tone="emerald">Active</StatusBadge>}
+                        {conn.lastTestOk === true && (
+                          <StatusBadge tone="teal">Verified</StatusBadge>
+                        )}
+                        {conn.lastTestOk === false && (
+                          <StatusBadge tone="rose">Unreachable</StatusBadge>
+                        )}
+                        {needsKeyReentry && (
+                          <StatusBadge tone="amber">Key cleared (new tab)</StatusBadge>
+                        )}
+                      </div>
+                      <div className="truncate font-mono text-[11px] text-[var(--text-secondary)]">
+                        {conn.baseUrl}
+                        {conn.model ? ` · ${conn.model}` : ' · (no model set)'}
+                      </div>
                     </div>
-                    <div className="truncate font-mono text-[11px] text-[var(--text-secondary)]">
-                      {conn.baseUrl}
-                      {conn.model ? ` · ${conn.model}` : ' · (no model set)'}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={testingRowId === conn.id}
+                        onClick={() => handleTestRow(conn)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--md-surface-container-low)] disabled:opacity-50"
+                      >
+                        {testingRowId === conn.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3 w-3" />
+                        )}
+                        Test
+                      </button>
+                      {!isActive && (
+                        <button
+                          type="button"
+                          onClick={() => handleSetActive(conn.id)}
+                          className="rounded-full bg-[var(--accent-soft)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-ink)] transition-colors hover:brightness-95 dark:hover:brightness-110"
+                        >
+                          Use
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemove(conn)}
+                        className="rounded-full p-1.5 text-rose-700 transition-colors hover:bg-[var(--md-error-container)] dark:text-rose-300"
+                        aria-label={`Remove ${conn.name}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  {/* Active Model Selector & Inference Ping */}
+                  <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                    {modelOptions.length > 0 ? (
+                      <label className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-md">
+                        <span className="shrink-0 text-[11px] font-medium text-[var(--text-secondary)]">
+                          Active model
+                        </span>
+                        <select
+                          value={conn.model || modelOptions[0]}
+                          onChange={(e) => handleModelChange(conn, e.target.value)}
+                          aria-label={`Active model for ${conn.name}`}
+                          className="min-w-0 flex-1 rounded-full border border-[var(--border-subtle)] bg-[var(--md-surface-container-low)] px-3 py-1.5 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                        >
+                          {modelOptions.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : (
+                      <span className="text-[11px] text-[var(--text-secondary)]">
+                        Click <strong>Test</strong> to load available models.
+                      </span>
+                    )}
+
                     <button
                       type="button"
-                      disabled={testingRowId === conn.id}
-                      onClick={() => handleTestRow(conn)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--md-surface-container-low)] disabled:opacity-50"
+                      disabled={pingingRowId === conn.id || modelOptions.length === 0 || needsKeyReentry}
+                      onClick={() => handlePingModel(conn)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)]/70 px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-soft)] disabled:opacity-45"
                     >
-                      {testingRowId === conn.id ? (
+                      {pingingRowId === conn.id ? (
                         <Loader2 className="h-3 w-3 animate-spin" />
                       ) : (
-                        <RefreshCw className="h-3 w-3" />
+                        <Play className="h-3 w-3" />
                       )}
-                      Test
-                    </button>
-                    {!isActive && (
-                      <button
-                        type="button"
-                        onClick={() => handleSetActive(conn.id)}
-                        className="rounded-full bg-[var(--accent-soft)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-ink)] transition-colors hover:brightness-95 dark:hover:brightness-110"
-                      >
-                        Use
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleRemove(conn)}
-                      className="rounded-full p-1.5 text-rose-700 transition-colors hover:bg-[var(--md-error-container)] dark:text-rose-300"
-                      aria-label={`Remove ${conn.name}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      {pingingRowId === conn.id ? 'Pinging…' : 'Test active model'}
                     </button>
                   </div>
+
+                  {ping && (
+                    <div
+                      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px] ${
+                        ping.ok
+                          ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]/45 text-[var(--accent-ink)]'
+                          : 'border-rose-500/30 bg-[var(--md-error-container)] text-rose-900 dark:text-rose-200'
+                      }`}
+                    >
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        {ping.ok ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                        ) : (
+                          <XCircle className="h-3.5 w-3.5 shrink-0" />
+                        )}
+                        <span className="truncate">
+                          {ping.ok && ping.model ? (
+                            <>
+                              <strong>{ping.model}</strong>: {ping.text}
+                            </>
+                          ) : (
+                            ping.text
+                          )}
+                        </span>
+                      </span>
+                      {typeof ping.latencyMs === 'number' && ping.latencyMs > 0 && (
+                        <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-80">
+                          {(ping.latencyMs / 1000).toFixed(2)} s
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               )
             })}

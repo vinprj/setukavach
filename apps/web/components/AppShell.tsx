@@ -15,17 +15,16 @@ import {
   KeyRound,
   Menu,
   MessageSquare,
-  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   ShieldCheck,
-  Sun,
   X,
 } from 'lucide-react'
 import { getHealthSummary } from '@/lib/plain-language'
 import { useDemo } from './DemoContext'
 import { DemoSwitcher } from './DemoSwitcher'
 import { HealthIcon, StatusBadge } from './StatusBadge'
+import { ThemeControlGroup } from './ThemeControlGroup'
 
 const SIDEBAR_STORAGE_KEY = 'setukavach_sidebar_collapsed'
 
@@ -49,7 +48,7 @@ const ALL_NAV = [...PRIMARY_NAV, ...ADMIN_NAV]
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const { profile, theme, toggleTheme, health, refreshHealth } = useDemo()
+  const { profile, health, refreshHealth } = useDemo()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
 
@@ -340,15 +339,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <DemoSwitcher />
 
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="m3-pressable flex h-9 w-9 items-center justify-center rounded-full bg-[var(--md-surface-container-low)] text-[var(--text-secondary)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--text-primary)]"
-              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
+            <ThemeControlGroup />
           </div>
         </header>
 
