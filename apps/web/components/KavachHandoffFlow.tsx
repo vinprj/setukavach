@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
+import Link from 'next/link'
 import {
   ArrowRight,
   CheckCircle2,
@@ -11,6 +12,7 @@ import {
   Scale,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Zap,
 } from 'lucide-react'
@@ -114,6 +116,13 @@ export function KavachHandoffFlow({
           <StatusBadge tone={autonomyTone}>
             {getAutonomyLabel(run.autonomy_decision ?? (run.status === 'interrupted' ? 'needs_signoff' : run.status === 'blocked' ? 'blocked' : 'read_only'))}
           </StatusBadge>
+          <Link
+            href={`/agents?agent=${encodeURIComponent(specialistId)}`}
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--md-surface-container-low)] px-2.5 py-1 text-[10px] font-semibold text-[var(--text-primary)] hover:bg-[var(--md-surface-container)]"
+          >
+            <SlidersHorizontal className="h-3 w-3" />
+            Tune {KAVACH_AGENT_META[specialistId]?.shortLabel ?? 'desk'}
+          </Link>
           <span className="font-mono text-[10px] text-[var(--text-secondary)]">
             Zero-PII tokens only
           </span>

@@ -1,7 +1,8 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
-import { CheckCircle2, RefreshCw, XCircle } from 'lucide-react'
+import Link from 'next/link'
+import { CheckCircle2, FileText, RefreshCw, SlidersHorizontal, XCircle } from 'lucide-react'
 import { M3Button, M3LinearProgress, M3ShapeLoader } from '@/components/m3/ExpressiveControls'
 import { PageIntro } from '@/components/PageIntro'
 import { SourceBanner, StatusBadge } from '@/components/StatusBadge'
@@ -52,16 +53,32 @@ export default function EvalsPage() {
         title="Safety Checks"
         description="Automated tests that prove private numbers stay hidden, companies stay separated, and risky actions pause for approval before any release."
         action={
-          <M3Button
-            type="button"
-            variant="outlined"
-            size="sm"
-            onClick={load}
-            disabled={loading}
-          >
-            {loading ? <M3ShapeLoader size={14} label="Refreshing" /> : <RefreshCw className="h-3.5 w-3.5" />}
-            Refresh
-          </M3Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/agents"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--md-surface-container-low)]"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              Tune Agents
+            </Link>
+            <Link
+              href="/audit"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--md-surface-container-low)]"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              Activity Log
+            </Link>
+            <M3Button
+              type="button"
+              variant="outlined"
+              size="sm"
+              onClick={load}
+              disabled={loading}
+            >
+              {loading ? <M3ShapeLoader size={14} label="Refreshing" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              Refresh
+            </M3Button>
+          </div>
         }
       />
 

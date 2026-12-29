@@ -15,9 +15,12 @@ import {
   KeyRound,
   Menu,
   MessageSquare,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   ShieldCheck,
+  SlidersHorizontal,
+  Users,
   X,
 } from 'lucide-react'
 import { getHealthSummary } from '@/lib/plain-language'
@@ -28,23 +31,41 @@ import { ThemeControlGroup } from './ThemeControlGroup'
 
 const SIDEBAR_STORAGE_KEY = 'setukavach_sidebar_collapsed'
 
-const PRIMARY_NAV = [
-  { href: '/', label: 'Overview', shortLabel: 'Overview', icon: Home },
-  { href: '/ops', label: 'Kavach Command', shortLabel: 'Command', icon: Inbox },
-  { href: '/sandbox', label: 'Privacy Sandbox', shortLabel: 'Sandbox', icon: FlaskConical },
-  { href: '/chat', label: 'Privacy Chat', shortLabel: 'Chat', icon: MessageSquare },
-  { href: '/compare', label: 'Compare Models', shortLabel: 'Compare', icon: Columns3 },
-  { href: '/policies', label: 'Rules & Policies', shortLabel: 'Policies', icon: BookOpen },
-  { href: '/evals', label: 'Safety Checks', shortLabel: 'Checks', icon: CheckCircle2 },
-  { href: '/audit', label: 'Activity Log', shortLabel: 'Activity', icon: FileText },
-  { href: '/usage', label: 'Usage & Quotas', shortLabel: 'Usage', icon: BarChart3 },
+const NAV_SECTIONS = [
+  {
+    id: 'workspace',
+    label: 'Workspace',
+    items: [
+      { href: '/', label: 'Overview', shortLabel: 'Overview', icon: Home },
+      { href: '/ops', label: 'Kavach Command', shortLabel: 'Command', icon: Inbox },
+      { href: '/sandbox', label: 'Privacy Sandbox', shortLabel: 'Sandbox', icon: FlaskConical },
+      { href: '/chat', label: 'Privacy Chat', shortLabel: 'Chat', icon: MessageSquare },
+      { href: '/compare', label: 'Compare Models', shortLabel: 'Compare', icon: Columns3 },
+    ],
+  },
+  {
+    id: 'governance',
+    label: 'Agents & Rules',
+    items: [
+      { href: '/agents', label: 'Tune Agents', shortLabel: 'Agents', icon: SlidersHorizontal },
+      { href: '/policies', label: 'Rules & Policies', shortLabel: 'Policies', icon: BookOpen },
+      { href: '/evals', label: 'Safety Checks', shortLabel: 'Checks', icon: CheckCircle2 },
+      { href: '/audit', label: 'Activity Log', shortLabel: 'Activity', icon: FileText },
+    ],
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    items: [
+      { href: '/usage', label: 'Usage & Quotas', shortLabel: 'Usage', icon: BarChart3 },
+      { href: '/integrations', label: 'API & Connections', shortLabel: 'API', icon: KeyRound },
+      { href: '/account', label: 'Account & Team', shortLabel: 'Team', icon: Users },
+      { href: '/appearance', label: 'Appearance', shortLabel: 'Theme', icon: Palette },
+    ],
+  },
 ]
 
-const ADMIN_NAV = [
-  { href: '/integrations', label: 'API & Connections', shortLabel: 'API', icon: KeyRound },
-]
-
-const ALL_NAV = [...PRIMARY_NAV, ...ADMIN_NAV]
+const ALL_NAV = NAV_SECTIONS.flatMap((section) => section.items)
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
@@ -79,7 +100,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const currentNav =
     ALL_NAV.find((item) => (item.href === '/' ? pathname === '/' : pathname.startsWith(item.href))) ??
-    PRIMARY_NAV[0]
+    ALL_NAV[0]
 
   return (
     <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -104,124 +125,86 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <nav
           aria-label="Main navigation"
-          className={`flex-1 flex flex-col justify-between py-2 ${collapsed ? 'px-1.5' : 'px-3'}`}
+          className={`flex-1 overflow-y-auto py-2 ${collapsed ? 'space-y-2 px-1.5' : 'space-y-4 px-3'}`}
         >
-          <div className={collapsed ? 'space-y-1.5' : 'space-y-1'}>
-            {PRIMARY_NAV.map((item) => {
-              const Icon = item.icon
-              const active =
-                item.href === '/' ? pathname === '/' : pathname.startsWith(item.href)
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  title={collapsed ? item.label : undefined}
-                  aria-label={collapsed ? item.label : undefined}
-                  className={`m3-pressable flex items-center transition-all duration-200 ease-[var(--ease-expressive)] ${
-                    collapsed
-                      ? 'flex-col justify-center gap-1 rounded-2xl px-1 py-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                      : `gap-3 rounded-full px-4 py-2.5 text-[13px] ${
-                          active
-                            ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)] font-semibold'
-                            : 'text-[var(--text-secondary)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--text-primary)]'
-                        }`
-                  }`}
-                >
-                  {collapsed ? (
-                    <>
-                      <span
-                        className={`flex h-8 w-12 items-center justify-center rounded-full transition-colors duration-200 ${
-                          active
-                            ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
-                            : 'hover:bg-[var(--md-surface-container-high)]'
-                        }`}
-                      >
+          {NAV_SECTIONS.map((section, idx) => (
+            <div
+              key={section.id}
+              className={
+                idx > 0
+                  ? collapsed
+                    ? 'border-t border-[var(--border-subtle)] pt-2 space-y-1'
+                    : 'border-t border-[var(--border-subtle)] pt-3 space-y-0.5'
+                  : collapsed
+                    ? 'space-y-1'
+                    : 'space-y-0.5'
+              }
+            >
+              {!collapsed && (
+                <div className="px-4 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  {section.label}
+                </div>
+              )}
+              {section.items.map((item) => {
+                const Icon = item.icon
+                const active =
+                  item.href === '/' ? pathname === '/' : pathname.startsWith(item.href)
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    title={collapsed ? item.label : undefined}
+                    aria-label={collapsed ? item.label : undefined}
+                    className={`m3-pressable flex items-center transition-all duration-200 ease-[var(--ease-expressive)] ${
+                      collapsed
+                        ? 'flex-col justify-center gap-1 rounded-2xl px-1 py-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        : `gap-3 rounded-full px-4 py-2 text-[13px] ${
+                            active
+                              ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)] font-semibold'
+                              : 'text-[var(--text-secondary)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--text-primary)]'
+                          }`
+                    }`}
+                  >
+                    {collapsed ? (
+                      <>
+                        <span
+                          className={`flex h-8 w-12 items-center justify-center rounded-full transition-colors duration-200 ${
+                            active
+                              ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
+                              : 'hover:bg-[var(--md-surface-container-high)]'
+                          }`}
+                        >
+                          <Icon
+                            className="h-[18px] w-[18px] shrink-0"
+                            strokeWidth={active ? 2.2 : 1.9}
+                          />
+                        </span>
+                        <span
+                          className={`max-w-full truncate text-center text-[10px] leading-tight ${
+                            active
+                              ? 'font-semibold text-[var(--accent-ink)]'
+                              : 'font-medium text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {item.shortLabel}
+                        </span>
+                      </>
+                    ) : (
+                      <>
                         <Icon
-                          className="h-[18px] w-[18px] shrink-0"
+                          className={`h-[17px] w-[17px] shrink-0 ${
+                            active ? 'text-[var(--accent-ink)]' : 'opacity-80'
+                          }`}
                           strokeWidth={active ? 2.2 : 1.9}
                         />
-                      </span>
-                      <span
-                        className={`max-w-full truncate text-center text-[10px] leading-tight ${
-                          active ? 'font-semibold text-[var(--accent-ink)]' : 'font-medium text-[var(--text-secondary)]'
-                        }`}
-                      >
-                        {item.shortLabel}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Icon
-                        className={`h-[18px] w-[18px] shrink-0 ${
-                          active ? 'text-[var(--accent-ink)]' : 'opacity-80'
-                        }`}
-                        strokeWidth={active ? 2.2 : 1.9}
-                      />
-                      <span className="truncate">{item.label}</span>
-                    </>
-                  )}
-                </Link>
-              )
-            })}
-          </div>
-
-          <div className={`mt-4 border-t border-[var(--border-subtle)] pt-3 ${collapsed ? 'space-y-1.5' : 'space-y-1'}`}>
-            {ADMIN_NAV.map((item) => {
-              const Icon = item.icon
-              const active = pathname.startsWith(item.href)
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  title={collapsed ? item.label : undefined}
-                  aria-label={collapsed ? item.label : undefined}
-                  className={`m3-pressable flex items-center transition-all duration-200 ease-[var(--ease-expressive)] ${
-                    collapsed
-                      ? 'flex-col justify-center gap-1 rounded-2xl px-1 py-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                      : `gap-3 rounded-full px-4 py-2.5 text-[13px] ${
-                          active
-                            ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)] font-semibold'
-                            : 'text-[var(--text-secondary)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--text-primary)]'
-                        }`
-                  }`}
-                >
-                  {collapsed ? (
-                    <>
-                      <span
-                        className={`flex h-8 w-12 items-center justify-center rounded-full transition-colors duration-200 ${
-                          active
-                            ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
-                            : 'hover:bg-[var(--md-surface-container-high)]'
-                        }`}
-                      >
-                        <Icon
-                          className="h-[18px] w-[18px] shrink-0"
-                          strokeWidth={active ? 2.2 : 1.9}
-                        />
-                      </span>
-                      <span
-                        className={`max-w-full truncate text-center text-[10px] leading-tight ${
-                          active ? 'font-semibold text-[var(--accent-ink)]' : 'font-medium text-[var(--text-secondary)]'
-                        }`}
-                      >
-                        {item.shortLabel}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Icon
-                        className={`h-[18px] w-[18px] shrink-0 ${
-                          active ? 'text-[var(--accent-ink)]' : 'opacity-80'
-                        }`}
-                        strokeWidth={active ? 2.2 : 1.9}
-                      />
-                      <span className="truncate">{item.label}</span>
-                    </>
-                  )}
-                </Link>
-              )
-            })}
-          </div>
+                        <span className="truncate">{item.label}</span>
+                      </>
+                    )}
+                  </Link>
+                )
+              })}
+            </div>
+          ))}
         </nav>
 
         {!collapsed && (
@@ -264,27 +247,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <nav aria-label="Mobile navigation" className="mt-2 flex-1 space-y-1">
-              {ALL_NAV.map((item) => {
-                const Icon = item.icon
-                const active =
-                  item.href === '/' ? pathname === '/' : pathname.startsWith(item.href)
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setMobileOpen(false)}
-                    className={`flex items-center gap-3 rounded-full px-4 py-2.5 text-sm ${
-                      active
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)] font-semibold'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span>{item.label}</span>
-                  </Link>
-                )
-              })}
+            <nav aria-label="Mobile navigation" className="mt-2 flex-1 space-y-4 overflow-y-auto">
+              {NAV_SECTIONS.map((section) => (
+                <div key={section.id} className="space-y-1">
+                  <div className="px-4 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                    {section.label}
+                  </div>
+                  {section.items.map((item) => {
+                    const Icon = item.icon
+                    const active =
+                      item.href === '/' ? pathname === '/' : pathname.startsWith(item.href)
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        onClick={() => setMobileOpen(false)}
+                        className={`flex items-center gap-3 rounded-full px-4 py-2 text-sm ${
+                          active
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)] font-semibold'
+                            : 'text-[var(--text-secondary)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span>{item.label}</span>
+                      </Link>
+                    )
+                  })}
+                </div>
+              ))}
             </nav>
           </aside>
         </div>

@@ -3,7 +3,7 @@ export type UserRole = 'agent' | 'approver'
 export type DataSourceMode = 'live' | 'demo' | 'local_report' | 'partial'
 
 export interface DemoProfile {
-  id: 'acme-agent' | 'acme-approver' | 'kaveri-approver'
+  id: 'acme-agent' | 'acme-approver' | 'kaveri-agent' | 'kaveri-approver'
   label: string
   shortLabel: string
   tenantId: string

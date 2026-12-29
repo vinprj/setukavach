@@ -39,19 +39,59 @@ export const DEMO_PROFILES: DemoProfile[] = [
     isIsolationTenant: false,
   },
   {
+    id: 'kaveri-agent',
+    label: 'Kaveri Retail — Support agent',
+    shortLabel: 'Kaveri Agent',
+    tenantId: KAVERI_TENANT_ID,
+    tenantSlug: 'kaveri-retail',
+    tenantName: 'Kaveri Retail',
+    userId: 'usr_kaveri_agent_01',
+    userEmail: 'support@kaveriretail.example',
+    role: 'agent',
+    roleLabel: 'Support agent (no approvals)',
+    description:
+      'Can review Kaveri Retail tickets and draft replies, but cannot approve refunds or bank changes.',
+    isIsolationTenant: true,
+  },
+  {
     id: 'kaveri-approver',
-    label: 'Kaveri Retail — Separate company',
-    shortLabel: 'Kaveri Retail',
+    label: 'Kaveri Retail — Manager',
+    shortLabel: 'Kaveri Manager',
     tenantId: KAVERI_TENANT_ID,
     tenantSlug: 'kaveri-retail',
     tenantName: 'Kaveri Retail',
     userId: 'usr_kaveri_approver_01',
     userEmail: 'ops.lead@kaveriretail.example',
     role: 'approver',
-    roleLabel: 'Manager (separate company)',
+    roleLabel: 'Manager (can approve)',
     description:
-      'Switch here to confirm you only see Kaveri Retail records — never Acme FinOps data.',
+      'Can review tickets and approve or reject sensitive actions inside Kaveri Retail.',
     isIsolationTenant: true,
+  },
+]
+
+export interface DemoCompanyGroup {
+  tenantId: string
+  tenantSlug: DemoProfile['tenantSlug']
+  tenantName: string
+  isIsolationTenant: boolean
+  profiles: DemoProfile[]
+}
+
+export const DEMO_COMPANIES: DemoCompanyGroup[] = [
+  {
+    tenantId: ACME_TENANT_ID,
+    tenantSlug: 'acme-finops',
+    tenantName: 'Acme FinOps',
+    isIsolationTenant: false,
+    profiles: DEMO_PROFILES.filter((p) => p.tenantId === ACME_TENANT_ID),
+  },
+  {
+    tenantId: KAVERI_TENANT_ID,
+    tenantSlug: 'kaveri-retail',
+    tenantName: 'Kaveri Retail',
+    isIsolationTenant: true,
+    profiles: DEMO_PROFILES.filter((p) => p.tenantId === KAVERI_TENANT_ID),
   },
 ]
 
@@ -67,12 +107,16 @@ export function getDemoProfileByTenantAndRole(
   role?: string | null
 ): DemoProfile {
   if (tenantId === KAVERI_TENANT_ID) {
-    return DEMO_PROFILES[2]
+    return role === 'approver' ? DEMO_PROFILES[3] : DEMO_PROFILES[2]
   }
-  if (role === 'approver') {
-    return DEMO_PROFILES[1]
-  }
-  return DEMO_PROFILES[0]
+  return role === 'approver' ? DEMO_PROFILES[1] : DEMO_PROFILES[0]
+}
+
+export function getCounterpartProfile(
+  profile: DemoProfile,
+  role: DemoProfile['role']
+): DemoProfile {
+  return getDemoProfileByTenantAndRole(profile.tenantId, role)
 }
 
 export function buildTenantHeaders(profile: DemoProfile): Record<string, string> {

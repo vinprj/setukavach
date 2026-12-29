@@ -4,7 +4,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   AlertTriangle,
+  BookOpen,
   CheckCircle2,
+  FileText,
   Loader2,
   Lock,
   Play,
@@ -14,6 +16,8 @@ import {
   SlidersHorizontal,
   ThumbsDown,
   ThumbsUp,
+  User,
+  UserCheck,
   Zap,
 } from 'lucide-react'
 import { AgentLoadingCard } from '@/components/AgentLoadingCard'
@@ -36,6 +40,7 @@ import {
   getRiskLabel,
   getRunStatusLabel,
 } from '@/lib/plain-language'
+import { getCounterpartProfile } from '@/lib/tenants'
 import type { AgentHandoff, AgentRun, Ticket } from '@/lib/types'
 
 type QueueFilter = 'all' | 'signoff' | 'auto'
@@ -50,7 +55,9 @@ const CHANNEL_LABEL: Record<string, string> = {
 }
 
 export function KavachCommandView() {
-  const { profile, agentConfig } = useDemo()
+  const { profile, setProfileById, agentConfig } = useDemo()
+  const opsProfile = getCounterpartProfile(profile, 'agent')
+  const managerProfile = getCounterpartProfile(profile, 'approver')
   const [tickets, setTickets] = useState<Ticket[]>([])
   const [runs, setRuns] = useState<AgentRun[]>([])
   const [filter, setFilter] = useState<QueueFilter>('all')
@@ -311,10 +318,17 @@ export function KavachCommandView() {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/agents"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              Thresholds
+              Tune Agents
+            </Link>
+            <Link
+              href="/policies"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              Rules
             </Link>
             <button
               type="button"
@@ -328,6 +342,71 @@ export function KavachCommandView() {
           </div>
         }
       />
+
+      {/* Compact Active Company Role & Agent Limits Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-[var(--text-primary)]">
+            {profile.tenantName}
+          </span>
+          <div className="inline-flex rounded-full border border-[var(--border-subtle)] bg-[var(--md-surface-container-low)] p-0.5">
+            <button
+              type="button"
+              onClick={() => setProfileById(opsProfile.id)}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                profile.role === 'agent'
+                  ? 'bg-[var(--accent)] text-[var(--accent-on)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <User className="h-3 w-3" />
+              Support Ops
+            </button>
+            <button
+              type="button"
+              onClick={() => setProfileById(managerProfile.id)}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                profile.role === 'approver'
+                  ? 'bg-[var(--accent)] text-[var(--accent-on)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <UserCheck className="h-3 w-3" />
+              Manager
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+          <span>
+            Auto-resolve:{' '}
+            <strong className="text-[var(--text-primary)]">
+              ₹{agentConfig.autoResolveLimitInr.toLocaleString('en-IN')}
+            </strong>
+          </span>
+          <span className="opacity-40">·</span>
+          <span>
+            Manager sign-off:{' '}
+            <strong className="text-[var(--text-primary)]">
+              &gt; ₹{agentConfig.refundApprovalLimitInr.toLocaleString('en-IN')}
+            </strong>
+          </span>
+          <span className="opacity-40">·</span>
+          <span>
+            Guard:{' '}
+            <strong className="text-[var(--text-primary)]">
+              {agentConfig.injectionThreshold.toFixed(2)}
+            </strong>
+          </span>
+          <Link
+            href="/agents"
+            className="ml-1 inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-ink)] hover:brightness-95"
+          >
+            <SlidersHorizontal className="h-3 w-3" />
+            Tune
+          </Link>
+        </div>
+      </div>
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -501,8 +580,10 @@ export function KavachCommandView() {
                 <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
                   <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
                   <span>
-                    Auto-resolve limit: <strong>₹500</strong> (verified KYC, unflagged) · High-risk
-                    threshold: <strong>₹{agentConfig.refundApprovalLimitInr.toLocaleString('en-IN')}</strong>
+                    Auto-resolve limit:{' '}
+                    <strong>₹{agentConfig.autoResolveLimitInr.toLocaleString('en-IN')}</strong>{' '}
+                    (verified KYC, unflagged) · High-risk threshold:{' '}
+                    <strong>₹{agentConfig.refundApprovalLimitInr.toLocaleString('en-IN')}</strong>
                   </span>
                 </div>
               </div>
@@ -598,6 +679,16 @@ export function KavachCommandView() {
                           <ThumbsDown className="h-3.5 w-3.5" />
                           Decline
                         </button>
+                        {profile.role !== 'approver' && (
+                          <button
+                            type="button"
+                            onClick={() => setProfileById(managerProfile.id)}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-border)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-soft)]"
+                          >
+                            <UserCheck className="h-3.5 w-3.5" />
+                            Switch to {profile.tenantName} Manager
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
@@ -623,9 +714,18 @@ export function KavachCommandView() {
 
                   {/* Step Timeline & Masked Details */}
                   <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-                    <h3 className="text-xs font-semibold text-[var(--text-primary)]">
-                      Desk trace
-                    </h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                        Desk trace
+                      </h3>
+                      <Link
+                        href="/audit"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent-ink)] hover:underline"
+                      >
+                        <FileText className="h-3 w-3" />
+                        View Activity Log
+                      </Link>
+                    </div>
                     <TraceTimeline trace={activeRun.trace} />
                     <TechnicalDetails label="View masked context & run metadata">
                       <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-[var(--text-secondary)]">

@@ -3,10 +3,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { M3Snackbar } from '@/components/m3/ExpressiveControls'
 import {
+  applySpecialistPatch,
   DEFAULT_AGENT_CONFIG,
   loadAgentConfig,
+  normalizeAgentConfig,
   saveAgentConfig,
   type AgentConfig,
+  type SpecialistAgentConfig,
+  type TunableAgentId,
 } from '@/lib/agent-config'
 import {
   ACCENT_STORAGE_KEY,
@@ -55,6 +59,7 @@ interface DemoContextValue {
   refreshHealth: () => Promise<void>
   agentConfig: AgentConfig
   updateAgentConfig: (patch: Partial<AgentConfig>) => void
+  updateSpecialistAgent: (agentId: TunableAgentId, patch: Partial<SpecialistAgentConfig>) => void
   resetAgentConfig: () => void
   showToast: (message: string, tone?: ToastState['tone']) => void
 }
@@ -143,8 +148,13 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       applyMotionAttribute(DEFAULT_MOTION)
     }
 
-    setAgentConfig(loadAgentConfig())
+    setAgentConfig(loadAgentConfig(DEFAULT_DEMO_PROFILE.tenantId))
   }, [])
+
+  // Reload company-scoped agent tuning whenever the active tenant changes.
+  useEffect(() => {
+    setAgentConfig(loadAgentConfig(profile.tenantId))
+  }, [profile.tenantId])
 
   useEffect(() => {
     if (themeMode !== 'system') return
@@ -210,18 +220,71 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
-  const updateAgentConfig = useCallback((patch: Partial<AgentConfig>) => {
-    setAgentConfig((prev) => {
-      const next = { ...prev, ...patch }
-      saveAgentConfig(next)
-      return next
-    })
-  }, [])
+  const updateAgentConfig = useCallback(
+    (patch: Partial<AgentConfig>) => {
+      setAgentConfig((prev) => {
+        const merged = normalizeAgentConfig({
+          ...prev,
+          ...patch,
+          agents: patch.agents
+            ? patch.agents
+            : {
+                intake_guard: {
+                  ...prev.agents.intake_guard,
+                  ...(typeof patch.injectionThreshold === 'number'
+                    ? { injectionThreshold: patch.injectionThreshold }
+                    : {}),
+                  ...(typeof patch.verifyAadhaarChecksum === 'boolean'
+                    ? { verifyAadhaarChecksum: patch.verifyAadhaarChecksum }
+                    : {}),
+                  ...(typeof patch.scanHinglishAndTypos === 'boolean'
+                    ? { scanHinglishAndTypos: patch.scanHinglishAndTypos }
+                    : {}),
+                },
+                payments: {
+                  ...prev.agents.payments,
+                  ...(patch.replyTone ? { replyTone: patch.replyTone } : {}),
+                  ...(typeof patch.temperature === 'number' ? { temperature: patch.temperature } : {}),
+                  ...(typeof patch.autoResolveLimitInr === 'number'
+                    ? { autoResolveLimitInr: patch.autoResolveLimitInr }
+                    : {}),
+                },
+                risk_fraud: {
+                  ...prev.agents.risk_fraud,
+                  ...(typeof patch.pauseBankChanges === 'boolean'
+                    ? { pauseBankChanges: patch.pauseBankChanges }
+                    : {}),
+                  ...(typeof patch.pauseFraudFlags === 'boolean'
+                    ? { pauseFraudFlags: patch.pauseFraudFlags }
+                    : {}),
+                },
+                dpdp_compliance: prev.agents.dpdp_compliance,
+                policy_gate: prev.agents.policy_gate,
+              },
+        })
+        saveAgentConfig(merged, profile.tenantId)
+        return merged
+      })
+    },
+    [profile.tenantId]
+  )
+
+  const updateSpecialistAgent = useCallback(
+    (agentId: TunableAgentId, patch: Partial<SpecialistAgentConfig>) => {
+      setAgentConfig((prev) => {
+        const next = applySpecialistPatch(prev, agentId, patch)
+        saveAgentConfig(next, profile.tenantId)
+        return next
+      })
+    },
+    [profile.tenantId]
+  )
 
   const resetAgentConfig = useCallback(() => {
-    setAgentConfig(DEFAULT_AGENT_CONFIG)
-    saveAgentConfig(DEFAULT_AGENT_CONFIG)
-  }, [])
+    const fresh = normalizeAgentConfig(DEFAULT_AGENT_CONFIG)
+    setAgentConfig(fresh)
+    saveAgentConfig(fresh, profile.tenantId)
+  }, [profile.tenantId])
 
   const refreshHealth = useCallback(async () => {
     setHealthLoading(true)
@@ -266,6 +329,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
         refreshHealth,
         agentConfig,
         updateAgentConfig,
+        updateSpecialistAgent,
         resetAgentConfig,
         showToast,
       }}

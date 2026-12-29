@@ -1,11 +1,14 @@
 'use client'
 
 import React, { useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
 import {
+  BookOpen,
   Building2,
   Check,
   Mail,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   User,
   UserCheck,
@@ -17,7 +20,7 @@ import { M3SegmentedGroup } from '@/components/m3/ExpressiveControls'
 import { PageIntro } from '@/components/PageIntro'
 import { StatusBadge } from '@/components/StatusBadge'
 import { TechnicalDetails } from '@/components/TechnicalDetails'
-import { DEMO_PROFILES } from '@/lib/tenants'
+import { DEMO_COMPANIES } from '@/lib/tenants'
 import { loadTeam, saveTeam, type TeamMember } from '@/lib/tenant-workspace'
 
 const PERMISSION_MATRIX = [
@@ -90,14 +93,30 @@ export default function AccountPage() {
         title="Account & Team"
         description={`Manage who has access to ${profile.tenantName}, compare what each role can do, and switch between demo accounts.`}
         action={
-          <button
-            type="button"
-            onClick={() => setInviteOpen((v) => !v)}
-            className="m3-morph-btn inline-flex items-center gap-1.5 bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-on)] hover:bg-[var(--accent-hover)]"
-          >
-            <UserPlus className="h-3.5 w-3.5" />
-            Invite teammate
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/agents"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--md-surface-container-low)]"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              Tune Agents
+            </Link>
+            <Link
+              href="/policies"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--md-surface-container-low)]"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              Rules
+            </Link>
+            <button
+              type="button"
+              onClick={() => setInviteOpen((v) => !v)}
+              className="m3-morph-btn inline-flex items-center gap-1.5 bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-on)] hover:bg-[var(--accent-hover)]"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              Invite teammate
+            </button>
+          </div>
         }
       />
 
@@ -159,25 +178,43 @@ export default function AccountPage() {
           <p className="text-xs text-[var(--text-secondary)]">
             Jump between roles and companies to verify data stays separated.
           </p>
-          <div className="space-y-2 pt-1">
-            {DEMO_PROFILES.map((item) => {
-              const active = item.id === profile.id
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setProfileById(item.id)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-2xl px-4 py-3 text-left text-xs font-medium transition-colors ${
-                    active
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
-                      : 'bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--md-surface-container-high)]'
-                  }`}
-                >
-                  <span className="truncate">{item.label}</span>
-                  {active && <Check className="h-4 w-4 shrink-0" />}
-                </button>
-              )
-            })}
+          <div className="space-y-3 pt-1">
+            {DEMO_COMPANIES.map((company) => (
+              <div key={company.tenantId} className="space-y-1.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+                  <Building2
+                    className={`h-3.5 w-3.5 ${
+                      company.isIsolationTenant
+                        ? 'text-indigo-600 dark:text-indigo-400'
+                        : 'text-[var(--accent)]'
+                    }`}
+                  />
+                  <span>{company.tenantName}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {company.profiles.map((item) => {
+                    const active = item.id === profile.id
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setProfileById(item.id)}
+                        className={`flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-left text-xs font-medium transition-colors ${
+                          active
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
+                            : 'bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--md-surface-container-high)]'
+                        }`}
+                      >
+                        <span className="truncate">
+                          {item.role === 'approver' ? 'Manager' : 'Support Ops'}
+                        </span>
+                        {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         </section>
       </div>

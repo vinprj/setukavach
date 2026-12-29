@@ -103,13 +103,22 @@ export default function OverviewPage() {
         title="Keep customer data private and risky actions supervised"
         description="SetuKavach sits between your support team and AI models. It hides sensitive Indian IDs, blocks prompt tricks, and pauses refunds or bank changes until a person approves them."
         action={
-          <Link
-            href="/sandbox"
-            className="m3-morph-btn inline-flex items-center gap-2 bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[var(--accent-on)] hover:bg-[var(--accent-hover)]"
-          >
-            <FlaskConical className="h-3.5 w-3.5" />
-            Try Privacy Sandbox
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/agents"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--md-surface-container-low)]"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              Tune Agents
+            </Link>
+            <Link
+              href="/sandbox"
+              className="m3-morph-btn inline-flex items-center gap-2 bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[var(--accent-on)] hover:bg-[var(--accent-hover)]"
+            >
+              <FlaskConical className="h-3.5 w-3.5" />
+              Try Privacy Sandbox
+            </Link>
+          </div>
         }
       />
 
