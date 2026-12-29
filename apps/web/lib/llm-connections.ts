@@ -1,6 +1,13 @@
 export type LlmGatewayProvider = 'mock' | 'sarvam' | 'openrouter' | 'local'
 
-export type LlmPresetId = 'ollama' | 'lmstudio' | 'vllm' | 'openrouter' | 'sarvam' | 'custom'
+export type LlmPresetId =
+  | 'ollama'
+  | 'lmstudio'
+  | 'vllm'
+  | 'openrouter'
+  | 'nvidia'
+  | 'sarvam'
+  | 'custom'
 
 export interface LlmPresetMeta {
   id: LlmPresetId
@@ -75,6 +82,16 @@ export const LLM_PRESETS: LlmPresetMeta[] = [
     modelPlaceholder: 'google/gemma-4-26b-a4b-it:free',
     requiresApiKey: true,
     note: 'Bring your own OpenRouter API key. Stored in this browser tab only (sessionStorage).',
+  },
+  {
+    id: 'nvidia',
+    label: 'NVIDIA NIM',
+    provider: 'local',
+    defaultBaseUrl: 'https://integrate.api.nvidia.com/v1',
+    defaultModel: 'meta/llama-3.3-70b-instruct',
+    modelPlaceholder: 'Click Test connection to discover models',
+    requiresApiKey: true,
+    note: 'NVIDIA NIM OpenAI-compatible API. Key stays in this browser tab only (sessionStorage).',
   },
   {
     id: 'sarvam',
@@ -196,7 +213,7 @@ export function getActiveConnectionPayload(tenantId: string): {
   const preset = getPresetMeta(found.preset)
   return {
     connection: found,
-    missingSessionKey: preset.requiresApiKey && !sessionKey,
+    missingSessionKey: (preset.requiresApiKey || found.hasApiKey) && !sessionKey,
     payload: {
       provider: found.provider,
       base_url: found.baseUrl || undefined,

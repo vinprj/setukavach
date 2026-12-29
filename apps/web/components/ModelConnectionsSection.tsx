@@ -6,6 +6,7 @@ import {
   Cpu,
   Eye,
   EyeOff,
+  KeyRound,
   Loader2,
   Play,
   Plus,
@@ -62,6 +63,9 @@ export function ModelConnectionsSection({
   const [rowPingResult, setRowPingResult] = useState<
     Record<string, { ok: boolean; text: string; model?: string; latencyMs?: number }>
   >({})
+  const [editingKeyRowId, setEditingKeyRowId] = useState<string | null>(null)
+  const [editingKeyValue, setEditingKeyValue] = useState('')
+  const [showEditKey, setShowEditKey] = useState(false)
   const [testResult, setTestResult] = useState<TestResultState | null>(null)
 
   useEffect(() => {
@@ -203,9 +207,54 @@ export function ModelConnectionsSection({
     showToast(found ? `Using ${found.name}` : 'Using server default model', 'default')
   }
 
+  const openKeyEditor = (conn: LlmConnection) => {
+    setEditingKeyRowId(conn.id)
+    setEditingKeyValue('')
+    setShowEditKey(false)
+  }
+
+  const closeKeyEditor = () => {
+    setEditingKeyRowId(null)
+    setEditingKeyValue('')
+    setShowEditKey(false)
+  }
+
+  const handleSaveRowKey = (conn: LlmConnection, e?: React.FormEvent) => {
+    e?.preventDefault()
+    const preset = getPresetMeta(conn.preset)
+    const trimmed = editingKeyValue.trim()
+    if (!trimmed && preset.requiresApiKey) {
+      showToast(`Enter your ${preset.label} API key`, 'error')
+      return
+    }
+    saveSessionApiKey(conn.id, trimmed)
+    const updated = connections.map((c) =>
+      c.id === conn.id ? { ...c, hasApiKey: Boolean(trimmed) } : c
+    )
+    persistConnections(updated, activeId)
+    setRowPingResult((prev) => {
+      const copy = { ...prev }
+      delete copy[conn.id]
+      return copy
+    })
+    closeKeyEditor()
+    showToast(
+      trimmed
+        ? `${conn.name}: API key updated for this tab`
+        : `${conn.name}: API key cleared for this tab`,
+      'success'
+    )
+  }
+
   const handleTestRow = async (conn: LlmConnection) => {
-    setTestingRowId(conn.id)
     const key = loadSessionApiKey(conn.id)
+    const preset = getPresetMeta(conn.preset)
+    if ((preset.requiresApiKey || conn.hasApiKey) && !key) {
+      openKeyEditor(conn)
+      showToast(`Enter your ${conn.name} API key for this tab first`, 'error')
+      return
+    }
+    setTestingRowId(conn.id)
     const res = await runProbe({
       provider: conn.provider,
       base_url: conn.baseUrl,
@@ -248,6 +297,12 @@ export function ModelConnectionsSection({
       return
     }
     const key = loadSessionApiKey(conn.id)
+    const preset = getPresetMeta(conn.preset)
+    if ((preset.requiresApiKey || conn.hasApiKey) && !key) {
+      openKeyEditor(conn)
+      showToast(`Enter your ${conn.name} API key for this tab first`, 'error')
+      return
+    }
     setPingingRowId(conn.id)
     const started = Date.now()
     try {
@@ -316,6 +371,9 @@ export function ModelConnectionsSection({
 
   const handleRemove = (conn: LlmConnection) => {
     clearSessionApiKey(conn.id)
+    if (editingKeyRowId === conn.id) {
+      closeKeyEditor()
+    }
     const remaining = connections.filter((c) => c.id !== conn.id)
     const nextActive = activeId === conn.id ? null : activeId
     persistConnections(remaining, nextActive)
@@ -333,8 +391,9 @@ export function ModelConnectionsSection({
             </h2>
           </div>
           <p className="max-w-2xl text-xs leading-relaxed text-[var(--text-secondary)]">
-            Connect Ollama, LM Studio, vLLM, or your own OpenRouter/Sarvam API key. Requests still
-            pass through SetuKavach PII redaction, vault encryption, and injection blocking.
+            Connect Ollama, LM Studio, vLLM, or your own OpenRouter, NVIDIA NIM, or Sarvam API
+            key. Requests still pass through SetuKavach PII redaction, vault encryption, and
+            injection blocking.
           </p>
         </div>
 
@@ -550,7 +609,8 @@ export function ModelConnectionsSection({
               const isActive = conn.id === activeId
               const sessionKeyPresent = Boolean(loadSessionApiKey(conn.id))
               const preset = getPresetMeta(conn.preset)
-              const needsKeyReentry = preset.requiresApiKey && !sessionKeyPresent
+              const needsKeyReentry = (preset.requiresApiKey || conn.hasApiKey) && !sessionKeyPresent
+              const isEditingKey = editingKeyRowId === conn.id
               const modelOptions = Array.from(
                 new Set(
                   [
@@ -592,6 +652,22 @@ export function ModelConnectionsSection({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
+                        onClick={() => (isEditingKey ? closeKeyEditor() : openKeyEditor(conn))}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          needsKeyReentry
+                            ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-200'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--md-surface-container-low)]'
+                        }`}
+                      >
+                        <KeyRound className="h-3 w-3" />
+                        {isEditingKey
+                          ? 'Close key'
+                          : needsKeyReentry
+                            ? 'Re-enter key'
+                            : 'Update key'}
+                      </button>
+                      <button
+                        type="button"
                         disabled={testingRowId === conn.id}
                         onClick={() => handleTestRow(conn)}
                         className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--md-surface-container-low)] disabled:opacity-50"
@@ -622,6 +698,60 @@ export function ModelConnectionsSection({
                       </button>
                     </div>
                   </div>
+
+                  {/* Inline API key editor (sessionStorage only) */}
+                  {isEditingKey && (
+                    <form
+                      onSubmit={(e) => handleSaveRowKey(conn, e)}
+                      className="space-y-2 rounded-2xl border border-[var(--accent-border)] bg-[var(--md-surface-container-low)] p-3"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="relative flex min-w-[200px] flex-1 items-center">
+                          <input
+                            type={showEditKey ? 'text' : 'password'}
+                            value={editingKeyValue}
+                            onChange={(e) => setEditingKeyValue(e.target.value)}
+                            placeholder={
+                              preset.requiresApiKey
+                                ? `Paste ${preset.label} API key`
+                                : 'Paste API key (leave blank to clear)'
+                            }
+                            autoComplete="off"
+                            autoFocus
+                            aria-label={`API key for ${conn.name}`}
+                            className="w-full rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1.5 pl-3.5 pr-9 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] outline-none focus:border-[var(--accent)]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowEditKey((v) => !v)}
+                            className="absolute right-2 rounded-full p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                            aria-label={showEditKey ? 'Hide API key' : 'Show API key'}
+                          >
+                            {showEditKey ? (
+                              <EyeOff className="h-3.5 w-3.5" />
+                            ) : (
+                              <Eye className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        </div>
+                        <M3Button type="submit" size="sm">
+                          Save key
+                        </M3Button>
+                        <button
+                          type="button"
+                          onClick={closeKeyEditor}
+                          className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--md-surface-container-high)]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        Saved only in this tab&apos;s <code className="font-mono">sessionStorage</code>
+                        {' '}— never written to <code className="font-mono">localStorage</code> or
+                        audit logs.
+                      </p>
+                    </form>
+                  )}
 
                   {/* Active Model Selector & Inference Ping */}
                   <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
