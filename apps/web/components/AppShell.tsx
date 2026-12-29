@@ -27,6 +27,7 @@ import { getHealthSummary } from '@/lib/plain-language'
 import { BackButton } from './BackButton'
 import { useDemo } from './DemoContext'
 import { DemoSwitcher } from './DemoSwitcher'
+import { NavigationHistoryProvider } from './NavigationHistoryProvider'
 import { HealthIcon, StatusBadge } from './StatusBadge'
 import { ThemeControlGroup } from './ThemeControlGroup'
 
@@ -104,6 +105,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ALL_NAV[0]
 
   return (
+    <NavigationHistoryProvider>
     <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Desktop M3 Expressive Navigation Drawer / Rail */}
       <aside
@@ -306,7 +308,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <PanelLeftClose className="h-[18px] w-[18px]" />
               )}
             </button>
-            {pathname !== '/' && <BackButton />}
+            <BackButton />
             <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
               {currentNav.label}
             </span>
@@ -340,5 +342,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
     </div>
+    </NavigationHistoryProvider>
   )
 }

@@ -117,7 +117,7 @@ export function KavachHandoffFlow({
             {getAutonomyLabel(run.autonomy_decision ?? (run.status === 'interrupted' ? 'needs_signoff' : run.status === 'blocked' ? 'blocked' : 'read_only'))}
           </StatusBadge>
           <Link
-            href={`/agents?agent=${encodeURIComponent(specialistId)}`}
+            href={`/agents?agent=${encodeURIComponent(specialistId)}&from=${encodeURIComponent('/ops')}`}
             className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--md-surface-container-low)] px-2.5 py-1 text-[10px] font-semibold text-[var(--text-primary)] hover:bg-[var(--md-surface-container)]"
           >
             <SlidersHorizontal className="h-3 w-3" />

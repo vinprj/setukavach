@@ -317,7 +317,7 @@ export function KavachCommandView() {
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              href="/agents"
+              href="/agents?from=/ops"
               className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -399,7 +399,7 @@ export function KavachCommandView() {
             </strong>
           </span>
           <Link
-            href="/agents"
+            href="/agents?from=/ops"
             className="ml-1 inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-ink)] hover:brightness-95"
           >
             <SlidersHorizontal className="h-3 w-3" />
