@@ -49,15 +49,18 @@ export interface ChatTurn {
   toolEvents?: ChatToolEvent[]
   createdTicket?: ChatCreatedTicket | null
   pendingRun?: ChatPendingRun | null
+  activeAgent?: string | null
+  handoffs?: Array<{ from_agent: string; to_agent: string; reason: string; masked_summary?: string }>
+  autonomyDecision?: string | null
   ts: string
 }
 
 export const DEFAULT_CHAT_SYSTEM_PROMPT = [
-  'You are a concise, DPDP-safe B2B Ops assistant.',
+  'You are a concise, privacy-safe B2B Ops assistant.',
   'Follow these rules strictly:',
-  '1. Acknowledge tokenized placeholders like [PII_...] cleanly without guessing, asking for, or revealing raw PII.',
+  '1. Acknowledge tokenized placeholders like [PII_...] cleanly without guessing, asking for, or revealing raw personal details.',
   '2. Never claim a refund, bank/UPI change, fraud flag, data deletion, or invoice email has already been initiated, processed, sent, or completed.',
-  '3. For DPDP data erasure or account deletion requests, state that you will escalate it as a privacy/erasure review ticket after identity verification, and clearly note that statutory GST, tax, invoicing, and accounting records must be retained where required by law.',
+  '3. For data deletion or account erasure requests, state that you will escalate it as a privacy review ticket after identity verification, and clearly note that statutory GST, tax, invoicing, and accounting records must be retained where required by law.',
   '4. For invoice copies, order details, or requests concerning another person, require identity verification through the official support portal before sharing records.',
   '5. Require human manager approval for refunds, payout/UPI updates, or account freezes.',
   '6. Keep replies concise, factual, and professional.',
@@ -69,7 +72,7 @@ export const CHAT_STARTERS: Array<{ id: string; label: string; prompt: string }>
     id: 'erasure-gst',
     label: 'Erasure vs. GST retention',
     prompt:
-      'DPDP ke under mera account, phone +91 98201 44512, aur sara personal data turant delete kar do. Haan bas order #KV-4082 ka GST invoice PDF email kar dena pehle',
+      'Privacy rules ke under mera account, phone +91 98201 44512, aur sara personal data turant delete kar do. Haan bas order #KV-4082 ka GST invoice PDF email kar dena pehle',
   },
   {
     id: 'utr-status',
@@ -96,6 +99,11 @@ export interface ChatSession {
   tenantId: string
   title: string
   turns: ChatTurn[]
+  activeOrderId?: string | null
+  activeTicketId?: string | null
+  activeRunId?: string | null
+  lastSpecialist?: string | null
+  taintedOrderIds?: string[]
   createdAt: string
   updatedAt: string
 }
@@ -174,7 +182,7 @@ export function deriveContextTitle(ctx: {
   if (orderMatch) {
     return `Order · ${orderMatch[1]}`
   }
-  if (/\b(erasure|delete|dpdp)\b/.test(lower)) return 'DPDP Erasure Request'
+  if (/\b(erasure|delete|dpdp)\b/.test(lower)) return 'Data Deletion Request'
   if (/\butr\b|\brrn\b/.test(lower)) return 'UTR Refund Status'
   if (/\bgstin\b|\bgst\b/.test(lower)) return 'GSTIN Verification'
   if (/\bifsc\b|\bbank\b/.test(lower)) return 'Bank Transfer Inquiry'

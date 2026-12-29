@@ -97,7 +97,7 @@ export function ChatSessionsPanel({
                   {hasPendingHitl && (
                     <span
                       className="inline-flex items-center gap-0.5 text-amber-700 dark:text-amber-300"
-                      title="Pending HITL approval"
+                      title="Pending manager approval"
                     >
                       <Lock className="h-2.5 w-2.5" />
                     </span>
@@ -105,7 +105,7 @@ export function ChatSessionsPanel({
                   {hasErasureTicket && !hasPendingHitl && (
                     <span
                       className="inline-flex items-center gap-0.5 text-[var(--accent)]"
-                      title="DPDP erasure ticket created"
+                      title="Privacy deletion ticket created"
                     >
                       <ShieldCheck className="h-2.5 w-2.5" />
                     </span>

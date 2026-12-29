@@ -13,6 +13,26 @@ export async function POST(req: NextRequest) {
   const identity = resolveRequestIdentity(req)
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>
   const message = typeof body.message === 'string' ? body.message : ''
+  const session_id = typeof body.session_id === 'string' ? body.session_id.trim() : undefined
+  const active_order_id =
+    typeof body.active_order_id === 'string' ? body.active_order_id.trim() : undefined
+  const active_ticket_id =
+    typeof body.active_ticket_id === 'string' ? body.active_ticket_id.trim() : undefined
+  const active_run_id =
+    typeof body.active_run_id === 'string' ? body.active_run_id.trim() : undefined
+  const messages = Array.isArray(body.messages)
+    ? body.messages
+        .filter(
+          (m): m is { role: 'user' | 'assistant'; content: string } =>
+            Boolean(m) &&
+            typeof m === 'object' &&
+            ((m as { role?: unknown }).role === 'user' ||
+              (m as { role?: unknown }).role === 'assistant') &&
+            typeof (m as { content?: unknown }).content === 'string' &&
+            Boolean(((m as { content: string }).content).trim())
+        )
+        .slice(-8)
+    : []
   const recent_messages = Array.isArray(body.recent_messages)
     ? body.recent_messages
         .filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
@@ -37,7 +57,12 @@ export async function POST(req: NextRequest) {
           body: JSON.stringify({
             message,
             tenant_id: identity.tenantId,
+            ...(session_id ? { session_id } : {}),
+            ...(messages.length > 0 ? { messages } : {}),
             recent_messages,
+            ...(active_order_id ? { active_order_id } : {}),
+            ...(active_ticket_id ? { active_ticket_id } : {}),
+            ...(active_run_id ? { active_run_id } : {}),
           }),
         },
         15000

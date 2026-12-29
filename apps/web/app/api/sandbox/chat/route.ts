@@ -78,9 +78,13 @@ export async function POST(req: NextRequest) {
 
   const gwUrl = getGatewayBaseUrl()
   if (gwUrl) {
+    const sessionId = typeof body.session_id === 'string' ? body.session_id.trim() : ''
     const upstreamHeaders: Record<string, string> = {
       'Content-Type': 'application/json',
       'X-Rehydrate': rehydrate ? 'true' : 'false',
+    }
+    if (sessionId) {
+      upstreamHeaders['X-Session-Id'] = sessionId
     }
     if (connProvider && connProvider !== 'mock') {
       upstreamHeaders['X-Provider'] = connProvider
@@ -181,7 +185,7 @@ export async function POST(req: NextRequest) {
       {
         error: {
           type: 'prompt_injection_blocked',
-          message: 'Blocked by DPDP Gateway injection guard before calling upstream LLM.',
+          message: 'Blocked by privacy safety guard before calling upstream model.',
           matched_rules: redacted.injection.matched_rules,
         },
         _source: 'demo',

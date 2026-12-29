@@ -33,7 +33,7 @@ const PRIMARY_NAV = [
   { href: '/', label: 'Overview', shortLabel: 'Overview', icon: Home },
   { href: '/ops', label: 'Kavach Command', shortLabel: 'Command', icon: Inbox },
   { href: '/sandbox', label: 'Privacy Sandbox', shortLabel: 'Sandbox', icon: FlaskConical },
-  { href: '/chat', label: 'DPDP Chat', shortLabel: 'Chat', icon: MessageSquare },
+  { href: '/chat', label: 'Privacy Chat', shortLabel: 'Chat', icon: MessageSquare },
   { href: '/compare', label: 'Compare Models', shortLabel: 'Compare', icon: Columns3 },
   { href: '/policies', label: 'Rules & Policies', shortLabel: 'Policies', icon: BookOpen },
   { href: '/evals', label: 'Safety Checks', shortLabel: 'Checks', icon: CheckCircle2 },

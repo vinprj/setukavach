@@ -47,7 +47,7 @@ import {
 } from '@/lib/chat-protocol'
 import { apiFetch } from '@/lib/client-api'
 import { getActiveConnectionPayload, type LlmConnection } from '@/lib/llm-connections'
-import { getChatToolLabel, getEntityLabel, getPendingToolLabel } from '@/lib/plain-language'
+import { getAgentLabel, getChatToolLabel, getEntityLabel, getPendingToolLabel } from '@/lib/plain-language'
 import type { DetectedEntity } from '@/lib/types'
 
 export function ChatWorkspace() {
@@ -253,7 +253,7 @@ export function ChatWorkspace() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           decision,
-          comment: `Decided in DPDP Chat by ${profile.userEmail}`,
+          comment: `Decided in Privacy Chat by ${profile.userEmail}`,
         }),
       })
       const data = await res.json().catch(() => ({}))
@@ -337,12 +337,19 @@ export function ChatWorkspace() {
     let createdTicket: ChatCreatedTicket | null = null
     let pendingRun: ChatPendingRun | null = null
     let systemAddendum = ''
+    let activeAgent: string | null = null
+    let handoffs: ChatTurn['handoffs'] = undefined
+    let autonomyDecision: string | null = null
 
     try {
       const redactPromise = apiFetch('/api/sandbox/redact', profile, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: clean, store_vault: false }),
+        body: JSON.stringify({
+          text: clean,
+          store_vault: false,
+          session_id: activeSession.id,
+        }),
       })
         .then(async (res) => (res.ok ? await res.json().catch(() => null) : null))
         .catch(() => null)
@@ -353,7 +360,12 @@ export function ChatWorkspace() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               message: clean,
+              session_id: activeSession.id,
+              messages: priorHistory.slice(-8),
               recent_messages: priorHistory.slice(-6).map((m) => m.content),
+              ...(activeSession.activeOrderId ? { active_order_id: activeSession.activeOrderId } : {}),
+              ...(activeSession.activeTicketId ? { active_ticket_id: activeSession.activeTicketId } : {}),
+              ...(activeSession.activeRunId ? { active_run_id: activeSession.activeRunId } : {}),
             }),
           })
             .then(async (res) => (res.ok ? await res.json().catch(() => null) : null))
@@ -382,6 +394,36 @@ export function ChatWorkspace() {
         pendingRun = prepareData.pending_run ?? null
         systemAddendum =
           typeof prepareData.system_addendum === 'string' ? prepareData.system_addendum : ''
+        activeAgent =
+          typeof prepareData.active_agent === 'string' ? prepareData.active_agent : null
+        handoffs = Array.isArray(prepareData.handoffs) ? prepareData.handoffs : undefined
+        autonomyDecision =
+          typeof prepareData.autonomy_decision === 'string'
+            ? prepareData.autonomy_decision
+            : null
+
+        // Persist updated thread pins locally so subsequent turns stay aligned.
+        const tc = prepareData.thread_context
+        if (tc && typeof tc === 'object') {
+          setSessions((prev) => {
+            const next = prev.map((s) =>
+              s.id === targetSessionId
+                ? {
+                    ...s,
+                    activeOrderId: tc.active_order_id ?? s.activeOrderId,
+                    activeTicketId: tc.active_ticket_id ?? s.activeTicketId,
+                    activeRunId: tc.active_run_id ?? s.activeRunId,
+                    lastSpecialist: tc.last_specialist ?? s.lastSpecialist,
+                    taintedOrderIds: Array.isArray(tc.tainted_order_ids)
+                      ? tc.tainted_order_ids
+                      : s.taintedOrderIds,
+                  }
+                : s
+            )
+            saveChatSessions(profile.tenantId, next)
+            return next
+          })
+        }
 
         if (prepareData.blocked) {
           const rules: string[] = Array.isArray(prepareData.matched_rules)
@@ -437,6 +479,7 @@ export function ChatWorkspace() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages: [...priorHistory, { role: 'user', content: clean }],
+          session_id: activeSession.id,
           system_prompt: effectiveSystemPrompt,
           temperature: agentConfig.temperature,
           rehydrate,
@@ -466,6 +509,9 @@ export function ChatWorkspace() {
           toolEvents,
           createdTicket,
           pendingRun,
+          activeAgent,
+          handoffs,
+          autonomyDecision,
           ts: new Date().toISOString(),
         }
         setActiveTurns([...baseTurns, updatedUserTurn, streamingPlaceholder], targetSessionId, false)
@@ -602,6 +648,9 @@ export function ChatWorkspace() {
             toolEvents,
             createdTicket,
             pendingRun,
+            activeAgent,
+            handoffs,
+            autonomyDecision,
             ts: new Date().toISOString(),
           },
         ],
@@ -610,7 +659,7 @@ export function ChatWorkspace() {
         resolvedContextTitle
       )
     } catch {
-      setErrorMsg('Could not reach the chat endpoint. Check that dpdp-gateway is running.')
+      setErrorMsg('Could not reach the chat endpoint. Check that the privacy gateway is running.')
     } finally {
       setSending(false)
     }
@@ -632,7 +681,7 @@ export function ChatWorkspace() {
   const handleResetRules = () => {
     setSystemPrompt(DEFAULT_CHAT_SYSTEM_PROMPT)
     saveChatSystemPrompt(DEFAULT_CHAT_SYSTEM_PROMPT)
-    showToast('Reset to default DPDP ops rules', 'success')
+    showToast('Reset to default privacy ops rules', 'success')
   }
 
   return (
@@ -768,7 +817,7 @@ export function ChatWorkspace() {
                   System rules (sent on every turn)
                 </h2>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Saved in your browser. Controls DPDP behavior, escalation, and reply tone
+                  Saved in your browser. Controls privacy behavior, escalation, and reply tone
                   (currently <strong>{agentConfig.replyTone}</strong> from{' '}
                   <Link href="/agents" className="underline hover:opacity-80">
                     Tune Agents
@@ -814,7 +863,7 @@ export function ChatWorkspace() {
                   </div>
                   <h2 className="text-base font-semibold text-[var(--text-primary)]">
                     {activeSession?.title === 'New chat'
-                      ? 'Start a new DPDP-protected thread'
+                      ? 'Start a new privacy-protected thread'
                       : activeSession?.title}
                   </h2>
                   <p className="max-w-md text-xs leading-relaxed text-[var(--text-secondary)]">
@@ -898,8 +947,28 @@ export function ChatWorkspace() {
                 return (
                   <div key={turn.id} className="flex justify-start">
                     <div className="max-w-[88%] space-y-2.5 rounded-2xl rounded-tl-sm border border-[var(--border-subtle)] bg-[var(--md-surface-container-low)] px-4 py-3">
-                      {tEvents.length > 0 && (
+                      {(tEvents.length > 0 || turn.activeAgent) && (
                         <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-subtle)] pb-2">
+                          {turn.activeAgent && (
+                            <span
+                              title={
+                                turn.handoffs && turn.handoffs.length > 0
+                                  ? turn.handoffs
+                                      .map((h) => `${h.from_agent} → ${h.to_agent}: ${h.reason}`)
+                                      .join('\n')
+                                  : `Handled by ${getAgentLabel(turn.activeAgent)}`
+                              }
+                            >
+                              <StatusBadge
+                                tone={turn.activeAgent === 'risk_fraud' ? 'amber' : 'teal'}
+                                icon={<ShieldCheck className="h-3 w-3" />}
+                              >
+                                <span className="text-[11px] font-semibold">
+                                  {getAgentLabel(turn.activeAgent)}
+                                </span>
+                              </StatusBadge>
+                            </span>
+                          )}
                           {tEvents.map((ev, idx) => (
                             <span key={`${ev.tool}-${idx}`} title={`${ev.tool}: ${ev.summary}`}>
                               <StatusBadge

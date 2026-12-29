@@ -46,7 +46,7 @@ const CHANNEL_LABEL: Record<string, string> = {
   portal: 'Merchant Portal',
   webhook: 'Webhook',
   chat: 'Chat',
-  dpdp_chat: 'DPDP Chat',
+  dpdp_chat: 'Privacy Chat',
 }
 
 export function KavachCommandView() {

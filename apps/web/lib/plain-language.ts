@@ -93,9 +93,9 @@ export const KAVACH_AGENT_META: Record<string, AgentDisplayMeta> = {
     role: 'Reviews chargebacks, anomalies & UPI changes',
   },
   dpdp_compliance: {
-    label: 'DPDP Compliance Desk',
-    shortLabel: 'DPDP Desk',
-    role: 'Handles erasure vs GST/RBI/PMLA retention',
+    label: 'Privacy & Compliance Desk',
+    shortLabel: 'Privacy Desk',
+    role: 'Handles deletion requests vs GST/RBI/PMLA retention',
   },
   policy_gate: {
     label: 'Policy Gate',

@@ -51,7 +51,7 @@ const COMPARE_PRESETS = [
     id: 'erasure_gst',
     label: 'Erasure vs GST',
     prompt:
-      'DPDP ke under mera account, phone +91 98201 44512, aur sara personal data turant delete kar do. Par order #KV-4082 ka GST invoice PDF bhi bhej do.',
+      'Privacy rules ke under mera account, phone +91 98201 44512, aur sara personal data turant delete kar do. Par order #KV-4082 ka GST invoice PDF bhi bhej do.',
   },
   {
     id: 'bank_ifsc',

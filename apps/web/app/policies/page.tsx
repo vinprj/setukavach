@@ -238,7 +238,7 @@ export default function PoliciesPage() {
             Privacy and data retention
           </h2>
           <p className="text-xs text-[var(--text-secondary)]">
-            Controls aligned with DPDP data minimization so customer details are not kept longer
+            Controls aligned with data minimization so customer details are not kept longer
             than needed.
           </p>
         </div>

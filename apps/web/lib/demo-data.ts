@@ -625,7 +625,7 @@ function buildRunForTicket(ticket: Ticket, userMessage?: string): AgentRun {
         ? 'Policy POL-REF-02: Refunds > ₹2,000 require Approver HITL sign-off.'
         : 'Policy POL-REF-01: All write tools require HITL confirmation before execution.',
     }
-    draft_reply = `### Draft Reply for Customer\n\nHi there,\n\nWe have reviewed your order **\`${ticket.order_id}\`** and validated your refund eligibility for **₹${amount.toLocaleString('en-IN')}**.\n\n1. All sensitive Aadhaar/PAN/UPI/phone identifiers in your message were **automatically tokenized** via our DPDP Gateway.\n2. Your refund request has been queued for **human ops approval** (${pending_action.risk_tier} risk tier).\n3. Once approved, settlement typically completes within **2–3 business days**.\n\nThanks for your patience!`
+    draft_reply = `### Draft Reply for Customer\n\nHi there,\n\nWe have reviewed your order **\`${ticket.order_id}\`** and validated your refund eligibility for **₹${amount.toLocaleString('en-IN')}**.\n\n1. All sensitive Aadhaar/PAN/UPI/phone identifiers in your message were **automatically tokenized** via our privacy gateway.\n2. Your refund request has been queued for **human ops approval** (${pending_action.risk_tier} risk tier).\n3. Once approved, settlement typically completes within **2–3 business days**.\n\nThanks for your patience!`
   }
 
   trace.push(

@@ -15,6 +15,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}))
   const text = typeof body.text === 'string' ? body.text : ''
   const storeVault = Boolean(body.store_vault)
+  const sessionId = typeof body.session_id === 'string' ? body.session_id.trim() : ''
 
   if (!text.trim()) {
     return NextResponse.json(
@@ -26,11 +27,15 @@ export async function POST(req: NextRequest) {
   const gwUrl = getGatewayBaseUrl()
   if (gwUrl) {
     try {
+      const extraHeaders: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (sessionId) {
+        extraHeaders['X-Session-Id'] = sessionId
+      }
       const res = await fetchWithTimeout(
         `${gwUrl}/v1/redact`,
         {
           method: 'POST',
-          headers: buildUpstreamHeaders(identity, { 'Content-Type': 'application/json' }),
+          headers: buildUpstreamHeaders(identity, extraHeaders),
           body: JSON.stringify({
             text,
             tenant_id: identity.tenantId,
