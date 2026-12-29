@@ -226,7 +226,13 @@ def test_vision_ocr_mock_and_audit_has_zero_raw_pii() -> None:
         assert "98765" not in audit_blob
         assert audit_a["events"][0]["entity_counts"]["AADHAAR"] == 1
 
-        audit_b = client.get(f"/v1/audit?tenant_id={TENANT_B}&limit=20").json()
+        audit_b_denied = client.get(f"/v1/audit?tenant_id={TENANT_B}&limit=20")
+        assert audit_b_denied.status_code == 403
+
+        audit_b = client.get(
+            f"/v1/audit?tenant_id={TENANT_B}&limit=20",
+            headers={"X-Tenant-Id": TENANT_B},
+        ).json()
         assert len(audit_b["events"]) == 1
         assert audit_b["events"][0]["injection_blocked"] is True
 

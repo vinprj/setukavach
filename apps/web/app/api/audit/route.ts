@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
   const identity = resolveRequestIdentity(req)
-  const tenantId = req.nextUrl.searchParams.get('tenant_id')?.trim() || identity.tenantId
+  const tenantId = identity.tenantId
   const limit = Math.min(200, Math.max(1, Number(req.nextUrl.searchParams.get('limit') ?? 50)))
   const gwUrl = getGatewayBaseUrl()
 

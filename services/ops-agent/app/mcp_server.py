@@ -4,12 +4,17 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
+from app.auth import current_tenant_id
 from app.tools import read as read_tools
 from app.tools import write as write_tools
 
 
 def create_mcp_server() -> MCPServer:
-    """Create the Ops Agent MCP server exposing all 5 read tools and 3 policy-gated write tools."""
+    """Create the Ops Agent MCP server exposing all 5 read tools and 3 policy-gated write tools.
+
+    Tenant identity is strictly injected from the authenticated request ContextVar (B2-3);
+    callers cannot supply `tenant_id` directly in tool arguments.
+    """
     mcp = MCPServer(
         name="setukavach-ops-agent",
         instructions=(
@@ -19,46 +24,48 @@ def create_mcp_server() -> MCPServer:
         ),
     )
 
-    # --- Read tools (auto-approved, tenant-scoped, scanned via dpdp-gateway) ---
+    # --- Read tools (auto-approved, tenant-scoped via auth ContextVar, scanned via dpdp-gateway) ---
 
     @mcp.tool(
         name="get_order",
-        description="Get order details scoped by tenant_id (scanned for prompt injection).",
+        description="Get order details for the authenticated tenant (scanned for prompt injection).",
     )
-    async def mcp_get_order(tenant_id: str, order_id: str) -> dict[str, Any]:
-        return await read_tools.get_order(tenant_id=tenant_id, order_id=order_id)
+    async def mcp_get_order(order_id: str) -> dict[str, Any]:
+        return await read_tools.get_order(tenant_id=current_tenant_id(), order_id=order_id)
 
     @mcp.tool(
         name="list_tickets",
-        description="List support tickets scoped by tenant_id with optional status filter.",
+        description="List support tickets for the authenticated tenant with optional status filter.",
     )
-    async def mcp_list_tickets(tenant_id: str, status: str | None = None) -> dict[str, Any]:
-        return await read_tools.list_tickets(tenant_id=tenant_id, status=status)
+    async def mcp_list_tickets(status: str | None = None) -> dict[str, Any]:
+        return await read_tools.list_tickets(tenant_id=current_tenant_id(), status=status)
 
     @mcp.tool(
         name="get_customer_kyc_status",
-        description="Fetch masked customer KYC status scoped by tenant_id.",
+        description="Fetch masked customer KYC status for the authenticated tenant.",
     )
-    async def mcp_get_customer_kyc_status(tenant_id: str, customer_id: str) -> dict[str, Any]:
+    async def mcp_get_customer_kyc_status(customer_id: str) -> dict[str, Any]:
         return await read_tools.get_customer_kyc_status(
-            tenant_id=tenant_id, customer_id=customer_id
+            tenant_id=current_tenant_id(), customer_id=customer_id
         )
 
     @mcp.tool(
         name="get_payout_status",
-        description="Fetch payout and risk status for an order scoped by tenant_id.",
+        description="Fetch payout and risk status for an order within the authenticated tenant.",
     )
-    async def mcp_get_payout_status(tenant_id: str, order_id: str) -> dict[str, Any]:
-        return await read_tools.get_payout_status(tenant_id=tenant_id, order_id=order_id)
+    async def mcp_get_payout_status(order_id: str) -> dict[str, Any]:
+        return await read_tools.get_payout_status(
+            tenant_id=current_tenant_id(), order_id=order_id
+        )
 
     @mcp.tool(
         name="search_policies",
-        description="Similarity search over tenant-scoped refund/KYC/DPDP policy chunks.",
+        description="Similarity search over authenticated tenant refund/KYC/DPDP policy chunks.",
     )
-    async def mcp_search_policies(
-        tenant_id: str, query: str, top_k: int = 4
-    ) -> dict[str, Any]:
-        return await read_tools.search_policies(tenant_id=tenant_id, query=query, top_k=top_k)
+    async def mcp_search_policies(query: str, top_k: int = 4) -> dict[str, Any]:
+        return await read_tools.search_policies(
+            tenant_id=current_tenant_id(), query=query, top_k=top_k
+        )
 
     # --- High-stakes write tools (policy-gated; reject calls without HITL approval token) ---
 
@@ -70,14 +77,13 @@ def create_mcp_server() -> MCPServer:
         ),
     )
     def mcp_approve_refund(
-        tenant_id: str,
         order_id: str,
         amount_inr: float,
         reason: str,
         approval_token: str | None = None,
     ) -> dict[str, Any]:
         return write_tools.approve_refund(
-            tenant_id=tenant_id,
+            tenant_id=current_tenant_id(),
             order_id=order_id,
             amount_inr=amount_inr,
             reason=reason,
@@ -92,14 +98,13 @@ def create_mcp_server() -> MCPServer:
         ),
     )
     def mcp_update_bank_upi(
-        tenant_id: str,
         customer_id: str,
         new_upi_id: str,
         reason: str,
         approval_token: str | None = None,
     ) -> dict[str, Any]:
         return write_tools.update_bank_upi(
-            tenant_id=tenant_id,
+            tenant_id=current_tenant_id(),
             customer_id=customer_id,
             new_upi_id=new_upi_id,
             reason=reason,
@@ -114,14 +119,13 @@ def create_mcp_server() -> MCPServer:
         ),
     )
     def mcp_flag_fraud(
-        tenant_id: str,
         order_id: str,
         customer_id: str,
         reason: str,
         approval_token: str | None = None,
     ) -> dict[str, Any]:
         return write_tools.flag_fraud(
-            tenant_id=tenant_id,
+            tenant_id=current_tenant_id(),
             order_id=order_id,
             customer_id=customer_id,
             reason=reason,

@@ -20,10 +20,36 @@ def _parse_bool(value: str | None, default: bool = False) -> bool:
 
 
 def _parse_origins(value: str | None) -> list[str]:
-    if not value:
-        return ["*"]
+    if not value or not value.strip():
+        return ["http://localhost:3000", "http://127.0.0.1:3000"]
     origins = [item.strip() for item in value.split(",") if item.strip()]
-    return origins or ["*"]
+    return origins or ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+
+def _parse_hosts(value: str | None) -> list[str]:
+    if not value or not value.strip():
+        return ["ops-agent:8002", "127.0.0.1:8002", "localhost:8002", "testserver"]
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def _resolve_auth_mode(env: str) -> str:
+    raw = os.getenv("AUTH_MODE", "").strip().lower()
+    if raw:
+        if raw not in {"supabase", "dev_header"}:
+            raise ValueError(f"Unsupported AUTH_MODE: {raw!r}. Expected 'supabase' or 'dev_header'.")
+        if raw == "dev_header" and env.strip().lower() == "prod":
+            raise ValueError("AUTH_MODE=dev_header is forbidden when OPS_AGENT_ENV=prod.")
+        return raw
+    return "dev_header" if env.strip().lower() in {"dev", "test"} else "supabase"
+
+
+def _resolve_policy_secret(env: str) -> str:
+    raw = os.getenv("POLICY_TOKEN_SECRET", "").strip()
+    if raw:
+        return raw
+    if env.strip().lower() == "prod":
+        raise ValueError("POLICY_TOKEN_SECRET is required when OPS_AGENT_ENV=prod.")
+    return secrets.token_hex(32)
 
 
 def _default_eval_report_path() -> Path:
@@ -33,7 +59,8 @@ def _default_eval_report_path() -> Path:
 
 @dataclass(slots=True)
 class Settings:
-    env: str = field(default_factory=lambda: os.getenv("OPS_AGENT_ENV", "dev"))
+    env: str = field(default_factory=lambda: os.getenv("OPS_AGENT_ENV", "dev").strip().lower())
+    auth_mode: str = field(default_factory=lambda: _resolve_auth_mode(os.getenv("OPS_AGENT_ENV", "dev")))
     dpdp_gateway_url: str = field(
         default_factory=lambda: os.getenv("DPDP_GATEWAY_URL", "http://localhost:8001").rstrip("/")
     )
@@ -48,11 +75,17 @@ class Settings:
         default_factory=lambda: os.getenv("SUPABASE_DB_URL") or None
     )
     supabase_url: str | None = field(default_factory=lambda: os.getenv("SUPABASE_URL") or None)
+    supabase_jwks_url: str | None = field(
+        default_factory=lambda: os.getenv("SUPABASE_JWKS_URL") or None
+    )
     policy_token_secret: str = field(
-        default_factory=lambda: os.getenv("POLICY_TOKEN_SECRET") or secrets.token_hex(32)
+        default_factory=lambda: _resolve_policy_secret(os.getenv("OPS_AGENT_ENV", "dev"))
     )
     allowed_origins: list[str] = field(
         default_factory=lambda: _parse_origins(os.getenv("ALLOWED_ORIGINS"))
+    )
+    mcp_allowed_hosts: list[str] = field(
+        default_factory=lambda: _parse_hosts(os.getenv("MCP_ALLOWED_HOSTS"))
     )
     eval_report_path: Path = field(
         default_factory=lambda: (

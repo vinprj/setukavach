@@ -276,6 +276,19 @@ function TuneAgentsContent() {
       </section>
 
       {/* Quick Company Presets */}
+      {profile.role !== 'approver' && (
+        <div
+          role="status"
+          data-testid="agents-readonly-banner"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+        >
+          <span>
+            Read-only view: only a <strong>Manager (approver)</strong> can save or reset{' '}
+            {profile.tenantName}&apos;s agent guardrails.
+          </span>
+        </div>
+      )}
+
       <section aria-labelledby="presets-heading" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3.5">
         <div className="space-y-0.5">
           <h2 id="presets-heading" className="text-xs font-semibold text-[var(--text-primary)]">

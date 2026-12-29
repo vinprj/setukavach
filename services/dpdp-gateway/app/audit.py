@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from collections import deque
 from datetime import UTC, datetime
@@ -20,6 +21,7 @@ from app.schemas import AuditAction, AuditEvent
 
 logger = logging.getLogger(__name__)
 _AUDIT_REDIS_KEY = "dpdp:audit:events"
+_VAULT_TOKEN_RE = re.compile(r"\[PII_[A-Z_]+_[a-fA-F0-9]+\]")
 
 
 def _persist_audit_postgres(dsn: str, event: AuditEvent) -> bool:
@@ -78,7 +80,9 @@ class AuditStore:
     def _sanitize_preview(self, text: str | None) -> str | None:
         if not self.store_redacted_prompts or not text:
             return None
-        cleaned = " ".join(text.strip().split())
+        # B2-4: strip vault token identifiers before persisting any dev preview.
+        stripped = _VAULT_TOKEN_RE.sub("[REDACTED]", text)
+        cleaned = " ".join(stripped.strip().split())
         if not cleaned:
             return None
         if len(cleaned) <= self.max_prompt_chars:

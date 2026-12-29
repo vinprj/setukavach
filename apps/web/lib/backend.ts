@@ -25,13 +25,31 @@ export function getOpsAgentBaseUrl(): string | null {
   return 'http://localhost:8002'
 }
 
+export function isDemoModeEnabled(): boolean {
+  return process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
+}
+
+export function verifyCsrfOrigin(req: NextRequest): boolean {
+  const origin = req.headers.get('origin')
+  if (!origin) return true // Non-browser / same-origin server calls
+  const host = req.headers.get('x-forwarded-host') || req.headers.get('host')
+  if (!host) return false
+  try {
+    return new URL(origin).host === host
+  } catch {
+    return false
+  }
+}
+
 export function resolveRequestIdentity(req: NextRequest): RequestIdentity {
-  const cookieId = req.cookies.get(DEMO_PROFILE_COOKIE)?.value
+  const demoMode = isDemoModeEnabled()
+  const cookieId = demoMode ? req.cookies.get(DEMO_PROFILE_COOKIE)?.value : undefined
   const cookieProfile = getDemoProfileById(cookieId)
 
-  const headerTenant = req.headers.get('x-tenant-id')?.trim()
-  const headerRole = req.headers.get('x-user-role')?.trim()
-  const headerUser = req.headers.get('x-user-id')?.trim()
+  // B2-1: Never trust caller-supplied X-Tenant-Id / X-User-Role / X-User-Id outside demo mode.
+  const headerTenant = demoMode ? req.headers.get('x-tenant-id')?.trim() : undefined
+  const headerRole = demoMode ? req.headers.get('x-user-role')?.trim() : undefined
+  const headerUser = demoMode ? req.headers.get('x-user-id')?.trim() : undefined
   const headerReqId = req.headers.get('x-request-id')?.trim()
 
   const tenantId = headerTenant || cookieProfile.tenantId
@@ -56,11 +74,13 @@ export function buildUpstreamHeaders(
   extra?: Record<string, string>
 ): Record<string, string> {
   const headers: Record<string, string> = {
-    'X-Tenant-Id': identity.tenantId,
-    'X-User-Role': identity.userRole,
-    'X-User-Id': identity.userId,
     'X-Request-Id': identity.requestId,
     ...extra,
+  }
+  if (isDemoModeEnabled()) {
+    headers['X-Tenant-Id'] = identity.tenantId
+    headers['X-User-Role'] = identity.userRole
+    headers['X-User-Id'] = identity.userId
   }
   if (identity.authorization) {
     headers.Authorization = identity.authorization

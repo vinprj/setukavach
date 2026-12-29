@@ -66,18 +66,20 @@ def test_audit_stores_only_redacted_truncated_preview_when_enabled() -> None:
         assert len(events) == 1
         preview = events[0]["redacted_prompt"]
         assert isinstance(preview, str)
-        assert "[PII_AADHAAR_" in preview
-        assert "[PII_UPI_" in preview
+        assert "[REDACTED]" in preview
+        assert "[PII_AADHAAR_" not in preview
+        assert "[PII_UPI_" not in preview
         assert formatted not in preview
         assert "rahul.demo@okaxis" not in preview
         assert len(preview) <= 96
         assert preview.endswith("…")
-        # AI reply is stored in pre-rehydration tokenized form (never raw Aadhaar/UPI)
+        # AI reply is stored with vault token IDs stripped (never raw Aadhaar/UPI or tokens)
         resp_preview = events[0]["redacted_response"]
         assert isinstance(resp_preview, str)
         assert formatted not in resp_preview
         assert "rahul.demo@okaxis" not in resp_preview
-        assert "[PII_AADHAAR_" in resp_preview
+        assert "[REDACTED]" in resp_preview
+        assert "[PII_AADHAAR_" not in resp_preview
 
 
 def test_audit_records_matched_rules_and_redacted_text_for_blocked_prompt() -> None:
@@ -104,5 +106,6 @@ def test_audit_records_matched_rules_and_redacted_text_for_blocked_prompt() -> N
         ev = events[0]
         assert ev["injection_blocked"] is True
         assert "en_ignore_previous" in ev["matched_rules"]
-        assert "[PII_AADHAAR_" in ev["redacted_prompt"]
+        assert "[REDACTED]" in ev["redacted_prompt"]
+        assert "[PII_AADHAAR_" not in ev["redacted_prompt"]
         assert formatted not in ev["redacted_prompt"]

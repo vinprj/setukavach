@@ -5,7 +5,6 @@ import hashlib
 import hmac
 import json
 import secrets
-import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -31,29 +30,26 @@ _NON_REFUNDABLE_STATUSES: frozenset[str] = frozenset(
     {"refunded", "refund_approved", "held", "frozen_fraud", "cancelled"}
 )
 
-# Thread-safe single-use jti ledger for HMAC approval tokens (P6).
-_JTI_LOCK = threading.Lock()
-_CONSUMED_JTIS: dict[str, int] = {}
-
-
+# Single-use jti ledger is persisted via the active OpsStore (`policy_token_jti` table
+# on Postgres, in-memory dict on MemoryDemoStore) for multi-worker replay protection (B2-6).
 def reset_consumed_jtis() -> None:
-    """Clear consumed approval token JTIs (for isolated unit tests)."""
-    with _JTI_LOCK:
-        _CONSUMED_JTIS.clear()
+    """Clear consumed approval token JTIs on MemoryDemoStore (for isolated unit tests)."""
+    from app.db import get_store
+
+    store = get_store()
+    data = getattr(store, "_data", None)
+    if isinstance(data, dict) and "policy_token_jti" in data:
+        data["policy_token_jti"].clear()
 
 
-def _consume_jti(jti: str, exp: int) -> None:
-    now = int(time.time())
-    with _JTI_LOCK:
-        expired = [k for k, v in _CONSUMED_JTIS.items() if v < now]
-        for k in expired:
-            _CONSUMED_JTIS.pop(k, None)
-        if jti in _CONSUMED_JTIS:
-            raise PolicyDeniedError(
-                "Policy approval token has already been used (replay blocked).",
-                details={"reason": "token_replay"},
-            )
-        _CONSUMED_JTIS[jti] = exp
+def _consume_jti(tenant_id: str, jti: str, exp: int) -> None:
+    from app.db import get_store
+
+    if not get_store().consume_policy_jti(tenant_id, jti, exp):
+        raise PolicyDeniedError(
+            "Policy approval token has already been used (replay blocked).",
+            details={"reason": "token_replay"},
+        )
 
 
 class PolicyDeniedError(Exception):
@@ -422,5 +418,5 @@ def verify_approval_token(
             details={"tool": tool, "reason": "signature_mismatch"},
         )
     if consume:
-        _consume_jti(jti, exp)
+        _consume_jti(tenant_id, jti, exp)
     return True, approved_by

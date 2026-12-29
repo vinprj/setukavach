@@ -12,16 +12,18 @@
 		respond "Forbidden" 403
 	}
 
-	handle_path /gw/* {
-		reverse_proxy dpdp-gateway:8001
-	}
-
-	handle_path /ops/* {
-		reverse_proxy ops-agent:8002
+	# Isolate ops-agent and MCP strictly off the public edge (B2-3).
+	# Access /ops/* and /mcp* only over private VPC / Tailscale / internal Docker network.
+	handle /ops/* {
+		respond "Not Found" 404
 	}
 
 	handle /mcp* {
-		reverse_proxy ops-agent:8002
+		respond "Not Found" 404
+	}
+
+	handle_path /gw/* {
+		reverse_proxy dpdp-gateway:8001
 	}
 
 	handle /healthz {
@@ -29,7 +31,7 @@
 	}
 
 	handle {
-		respond "SetuKavach API gateway — routes: /gw/*, /ops/*, /mcp" 404
+		respond "SetuKavach API gateway — routes: /gw/*" 404
 	}
 
 	header {

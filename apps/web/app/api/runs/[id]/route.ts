@@ -16,7 +16,7 @@ export async function GET(
 ) {
   const { id } = await context.params
   const identity = resolveRequestIdentity(req)
-  const tenantId = req.nextUrl.searchParams.get('tenant_id')?.trim() || identity.tenantId
+  const tenantId = identity.tenantId
   const opsUrl = getOpsAgentBaseUrl()
 
   if (opsUrl) {

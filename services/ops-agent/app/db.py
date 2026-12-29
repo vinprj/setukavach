@@ -4,6 +4,7 @@ import copy
 import math
 import re
 import threading
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -536,6 +537,10 @@ class OpsStore(Protocol):
         self, tenant_id: str, config: dict[str, Any]
     ) -> dict[str, Any]: ...
     def delete_tenant_config(self, tenant_id: str) -> bool: ...
+    def consume_policy_jti(self, tenant_id: str, jti: str, expires_at: int) -> bool: ...
+    def get_user_membership(
+        self, user_id: str, tenant_id: str | None = None
+    ) -> dict[str, Any] | None: ...
 
 
 class MemoryDemoStore:
@@ -868,6 +873,31 @@ class MemoryDemoStore:
         with self._lock:
             configs = self._data.setdefault("tenant_agent_configs", {})
             return configs.pop(tenant_id, None) is not None
+
+    def consume_policy_jti(self, tenant_id: str, jti: str, expires_at: int) -> bool:
+        now = int(time.time())
+        with self._lock:
+            ledger: dict[tuple[str, str], int] = self._data.setdefault("policy_token_jti", {})
+            expired = [k for k, v in ledger.items() if v < now]
+            for k in expired:
+                ledger.pop(k, None)
+            key = (tenant_id, jti)
+            if key in ledger:
+                return False
+            ledger[key] = expires_at
+            return True
+
+    def get_user_membership(
+        self, user_id: str, tenant_id: str | None = None
+    ) -> dict[str, Any] | None:
+        with self._lock:
+            memberships: list[dict[str, Any]] = self._data.get("memberships", [])
+            for m in memberships:
+                if str(m.get("user_id")) == user_id and (
+                    tenant_id is None or str(m.get("tenant_id")) == tenant_id
+                ):
+                    return copy.deepcopy(m)
+            return None
 
 
 def _mask_upi(upi: str) -> str:
@@ -1535,6 +1565,46 @@ class PostgresStore:
         except Exception:
             fallback = getattr(self, "_tenant_config_fallback", {})
             return fallback.pop(tenant_id, None) is not None
+
+    def consume_policy_jti(self, tenant_id: str, jti: str, expires_at: int) -> bool:
+        with self._connect() as conn, conn.cursor() as cur:
+            self._set_tenant(cur, tenant_id)
+            cur.execute("DELETE FROM policy_token_jti WHERE expires_at < now()")
+            cur.execute(
+                "INSERT INTO policy_token_jti (tenant_id, jti, expires_at) "
+                "VALUES (%s, %s, to_timestamp(%s)) "
+                "ON CONFLICT (tenant_id, jti) DO NOTHING "
+                "RETURNING 1",
+                (tenant_id, jti, expires_at),
+            )
+            inserted = cur.fetchone() is not None
+            conn.commit()
+            return inserted
+
+    def get_user_membership(
+        self, user_id: str, tenant_id: str | None = None
+    ) -> dict[str, Any] | None:
+        with self._connect() as conn, conn.cursor() as cur:
+            if tenant_id:
+                self._set_tenant(cur, tenant_id)
+                cur.execute(
+                    "SELECT user_id, tenant_id, role FROM memberships "
+                    "WHERE user_id = %s AND tenant_id = %s LIMIT 1",
+                    (user_id, tenant_id),
+                )
+            else:
+                cur.execute(
+                    "SELECT set_config('request.jwt.claim.sub', %s, true)",
+                    (user_id,),
+                )
+                cur.execute(
+                    "SELECT user_id, tenant_id, role FROM memberships "
+                    "WHERE user_id = %s ORDER BY created_at ASC LIMIT 1",
+                    (user_id,),
+                )
+            row = cur.fetchone()
+            conn.commit()
+            return self._serialize_row(dict(row)) if row else None
 
 
 _store: OpsStore | None = None

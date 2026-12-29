@@ -14,11 +14,12 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.audit import AuditStore
+from app.auth import GatewayPrincipal, resolve_principal
 from app.config import ProviderName, Settings, get_settings
 from app.endpoint_guard import validate_custom_base_url
 from app.injection import scan_text, to_summary
@@ -289,12 +290,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def redact_endpoint(
         body: RedactRequest,
         request: Request,
-        x_tenant_id: str | None = Header(default=None),
         x_request_id: str | None = Header(default=None),
         x_session_id: str | None = Header(default=None),
+        principal: GatewayPrincipal = Depends(resolve_principal),
     ) -> RedactResponse:
         t0 = time.perf_counter()
-        tenant_id = body.tenant_id or x_tenant_id or cfg.default_tenant_id
+        if body.tenant_id and body.tenant_id.strip() != principal.tenant_id:
+            raise HTTPException(
+                status_code=403,
+                detail="body.tenant_id does not match authenticated tenant",
+            )
+        tenant_id = principal.tenant_id
         request_id = _new_request_id(body.request_id or x_request_id)
         req_salt = _resolve_session_salt(cfg, tenant_id, x_session_id)
 
@@ -344,11 +350,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def scan_endpoint(
         body: ScanRequest,
         request: Request,
-        x_tenant_id: str | None = Header(default=None),
         x_request_id: str | None = Header(default=None),
+        principal: GatewayPrincipal = Depends(resolve_principal),
     ) -> ScanResponse:
         t0 = time.perf_counter()
-        tenant_id = body.tenant_id or x_tenant_id or cfg.default_tenant_id
+        if body.tenant_id and body.tenant_id.strip() != principal.tenant_id:
+            raise HTTPException(
+                status_code=403,
+                detail="body.tenant_id does not match authenticated tenant",
+            )
+        tenant_id = principal.tenant_id
         request_id = _new_request_id(x_request_id)
 
         result = scan_text(
@@ -388,6 +399,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def test_provider_endpoint(
         body: ProviderTestRequest,
         request: Request,
+        principal: GatewayPrincipal = Depends(resolve_principal),
     ) -> JSONResponse | ProviderTestResponse:
         t0 = time.perf_counter()
         choice = body.provider
@@ -480,16 +492,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def chat_completions(
         body: ChatCompletionRequest,
         request: Request,
-        x_tenant_id: str | None = Header(default=None),
         x_request_id: str | None = Header(default=None),
         x_session_id: str | None = Header(default=None),
         x_rehydrate: str | None = Header(default=None),
         x_provider: str | None = Header(default=None),
         x_llm_base_url: str | None = Header(default=None),
         x_llm_api_key: str | None = Header(default=None),
+        principal: GatewayPrincipal = Depends(resolve_principal),
     ) -> Any:
         t0 = time.perf_counter()
-        tenant_id = x_tenant_id or cfg.default_tenant_id
+        tenant_id = principal.tenant_id
         request_id = _new_request_id(x_request_id)
         rehydrate = _parse_rehydrate_header(x_rehydrate)
         vault: BaseVault = request.app.state.vault
@@ -823,12 +835,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         file: UploadFile = File(...),
         redact: bool = Form(default=True),
         language: str = Form(default="en-IN"),
-        x_tenant_id: str | None = Header(default=None),
         x_request_id: str | None = Header(default=None),
         x_provider: str | None = Header(default=None),
+        principal: GatewayPrincipal = Depends(resolve_principal),
     ) -> VisionOCRResponse:
         t0 = time.perf_counter()
-        tenant_id = x_tenant_id or cfg.default_tenant_id
+        tenant_id = principal.tenant_id
+        # B2-8: ignore caller redact=false on public endpoint to prevent raw receipt exfiltration.
+        _ = redact
+        effective_redact = True
         request_id = _new_request_id(x_request_id)
 
         filename = file.filename or "upload.png"
@@ -869,7 +884,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             block_threshold=cfg.injection_block_threshold,
         )
 
-        if redact and token_map:
+        if effective_redact and token_map:
             vault: BaseVault = request.app.state.vault
             await vault.store_mapping(tenant_id, request_id, token_map)
 
@@ -892,7 +907,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return VisionOCRResponse(
             request_id=request_id,
             raw_preview=None,
-            extracted_text=redacted_text if redact else raw_text,
+            extracted_text=redacted_text,
             redacted_text=redacted_text,
             entities=entities,
             injection=to_summary(inj),
@@ -950,16 +965,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request: Request,
         tenant_id: str | None = Query(default=None),
         limit: int = Query(default=50, ge=1, le=500),
-        x_tenant_id: str | None = Header(default=None),
+        principal: GatewayPrincipal = Depends(resolve_principal),
     ) -> AuditResponse:
-        if x_tenant_id and tenant_id and x_tenant_id.strip() != tenant_id.strip():
+        if tenant_id and tenant_id.strip() != principal.tenant_id:
             raise HTTPException(
                 status_code=403,
-                detail="X-Tenant-Id header does not match tenant_id query parameter",
+                detail="tenant_id query parameter does not match authenticated tenant",
             )
-        effective_tenant = (tenant_id or x_tenant_id or "").strip() or None
         audit: AuditStore = request.app.state.audit
-        events = await audit.list_events(tenant_id=effective_tenant, limit=limit)
+        events = await audit.list_events(tenant_id=principal.tenant_id, limit=limit)
         return AuditResponse(events=events)
 
     return app

@@ -49,15 +49,26 @@ def test_endpoint_guard_blocks_disabled_and_unsafe_urls() -> None:
     )
     assert validate_custom_base_url("http://127.0.0.1:11434/v1/", pinned_cfg) == "http://127.0.0.1:11434/v1"
 
-    enabled_cfg = _make_settings(allow_custom_llm_endpoints=True)
-    assert validate_custom_base_url("http://127.0.0.1:11434/v1/", enabled_cfg) == "http://127.0.0.1:11434/v1"
-    assert validate_custom_base_url("http://100.116.197.0:1234/v1", enabled_cfg) == "http://100.116.197.0:1234/v1"
+    # B2-5: Empty allowlist fails closed even when allow_custom_llm_endpoints=True
+    empty_allowlist_cfg = _make_settings(allow_custom_llm_endpoints=True, custom_llm_allowed_hosts=[])
+    with pytest.raises(ProviderError) as exc_info:
+        validate_custom_base_url("https://openrouter.ai/api/v1", empty_allowlist_cfg)
+    assert exc_info.value.status_code == 403
 
+    enabled_cfg = _make_settings(
+        allow_custom_llm_endpoints=True,
+        custom_llm_allowed_hosts=["127.0.0.1", "10.0.0.5", "172.17.0.1", "100.116.197.0", "localhost"],
+    )
     for bad_url in [
         "file:///etc/passwd",
         "ftp://127.0.0.1:11434/v1",
         "http://user:pass@127.0.0.1:11434/v1",
         "http://127.0.0.1:11434/v1?debug=1",
+        "http://127.0.0.1:11434/v1",
+        "http://localhost:11434/v1",
+        "http://10.0.0.5:8000/v1",
+        "http://172.17.0.1:8000/v1",
+        "http://100.116.197.0:1234/v1",
         "http://169.254.169.254/latest/meta-data",
         "http://metadata.google.internal/computeMetadata/v1",
     ]:
@@ -65,10 +76,18 @@ def test_endpoint_guard_blocks_disabled_and_unsafe_urls() -> None:
             validate_custom_base_url(bad_url, enabled_cfg)
 
 
-def test_endpoint_guard_enforces_host_allowlist() -> None:
-    cfg = _make_settings(custom_llm_allowed_hosts=["127.0.0.1", "localhost", "*.ts.net"])
-    assert validate_custom_base_url("http://127.0.0.1:11434/v1", cfg) == "http://127.0.0.1:11434/v1"
-    assert validate_custom_base_url("https://gpu.example.ts.net/v1", cfg) == "https://gpu.example.ts.net/v1"
+def test_endpoint_guard_enforces_host_allowlist(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    # Stub DNS resolution to a public global IP for test determinism
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, type=0: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))],
+    )
+    cfg = _make_settings(custom_llm_allowed_hosts=["openrouter.ai", "*.example.org"])
+    assert validate_custom_base_url("https://openrouter.ai/api/v1", cfg) == "https://openrouter.ai/api/v1"
+    assert validate_custom_base_url("https://api.example.org/v1", cfg) == "https://api.example.org/v1"
     with pytest.raises(ProviderError) as exc_info:
         validate_custom_base_url("http://evil.example.com/v1", cfg)
     assert exc_info.value.status_code == 403
@@ -130,7 +149,12 @@ def test_chat_completions_local_override_redacts_and_rehydrates() -> None:
             },
         )
 
-    app = create_app(_make_settings(allow_custom_llm_endpoints=True))
+    app = create_app(
+        _make_settings(
+            allow_custom_llm_endpoints=False,
+            local_llm_base_url="http://127.0.0.1:11434/v1",
+        )
+    )
     with TestClient(app) as client:
         # Swap the app's httpx client to our mock transport after lifespan init
         app.state.http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))

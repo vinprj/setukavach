@@ -130,6 +130,27 @@ CREATE TABLE IF NOT EXISTS public.chat_threads (
   PRIMARY KEY (tenant_id, session_id)
 );
 
+CREATE TABLE IF NOT EXISTS public.policy_token_jti (
+  tenant_id text NOT NULL REFERENCES public.orgs(id) ON DELETE CASCADE,
+  jti text NOT NULL,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, jti)
+);
+
+CREATE INDEX IF NOT EXISTS policy_token_jti_exp_idx
+  ON public.policy_token_jti (expires_at);
+
+CREATE TABLE IF NOT EXISTS public.tenant_agent_configs (
+  tenant_id text PRIMARY KEY REFERENCES public.orgs(id) ON DELETE CASCADE,
+  config jsonb NOT NULL DEFAULT '{}'::jsonb,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS refunds_active_order_uidx
+  ON public.refunds (tenant_id, order_id)
+  WHERE status IN ('proposed', 'pending_approval', 'approved', 'processed');
+
 -- Seed Tenants (matching CONTRACTS.md)
 INSERT INTO public.orgs (id, slug, name) VALUES
   ('11111111-1111-1111-1111-111111111111', 'acme-finops', 'Acme FinOps'),

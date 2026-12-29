@@ -82,6 +82,9 @@ def _resolve_provider(
 @dataclass(frozen=True)
 class Settings:
     dpdp_env: str = "dev"
+    auth_mode: str = "dev_header"
+    supabase_url: str | None = None
+    supabase_jwks_url: str | None = None
     llm_provider: ProviderName = "mock"
     sarvam_api_key: str | None = None
     sarvam_base_url: str = "https://api.sarvam.ai/v1"
@@ -127,11 +130,25 @@ class Settings:
         llm_provider = _resolve_provider(
             os.getenv("LLM_PROVIDER"), sarvam_key, openrouter_key, local_base_url
         )
-        default_allow_custom = dpdp_env in {"dev", "test"}
+        default_allow_custom = False
         default_store_redacted = False
+        raw_auth_mode = os.getenv("AUTH_MODE", "").strip().lower()
+        if raw_auth_mode:
+            if raw_auth_mode not in {"supabase", "dev_header"}:
+                raise ValueError(
+                    f"Unsupported AUTH_MODE: {raw_auth_mode!r}. Expected 'supabase' or 'dev_header'."
+                )
+            if raw_auth_mode == "dev_header" and dpdp_env == "prod":
+                raise ValueError("AUTH_MODE=dev_header is forbidden when DPDP_ENV=prod.")
+            auth_mode = raw_auth_mode
+        else:
+            auth_mode = "dev_header" if dpdp_env in {"dev", "test"} else "supabase"
         vault_key = resolve_vault_key(os.getenv("VAULT_MASTER_KEY"), dpdp_env)
         return cls(
             dpdp_env=dpdp_env,
+            auth_mode=auth_mode,
+            supabase_url=os.getenv("SUPABASE_URL", "").strip() or None,
+            supabase_jwks_url=os.getenv("SUPABASE_JWKS_URL", "").strip() or None,
             llm_provider=llm_provider,
             sarvam_api_key=sarvam_key,
             sarvam_base_url=os.getenv("SARVAM_BASE_URL", "https://api.sarvam.ai/v1").rstrip("/"),

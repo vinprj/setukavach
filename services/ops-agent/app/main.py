@@ -6,11 +6,17 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from mcp.server.transport_security import TransportSecuritySettings
 
+from app.auth import (
+    authenticate_headers,
+    bind_auth_context,
+    get_request_context,
+    reset_auth_context,
+)
 from app.chat_tools import prepare_chat_turn
 from app.config import get_settings
 from app.db import get_store
@@ -34,7 +40,7 @@ from app.tools.read import mask_customer_view, mask_ticket_view
 
 
 class _MCPMountProxy:
-    """ASGI proxy allowing clean MCP session manager restarts across TestClient lifespans."""
+    """ASGI proxy with authentication + ContextVar tenant binding (B2-3)."""
 
     def __init__(self) -> None:
         self.app: Any = None
@@ -46,7 +52,32 @@ class _MCPMountProxy:
             )
             await response(scope, receive, send)
             return
-        await self.app(scope, receive, send)
+
+        raw_headers = {
+            k.decode("latin-1").lower(): v.decode("latin-1")
+            for k, v in scope.get("headers") or []
+        }
+        try:
+            ctx = authenticate_headers(
+                authorization=raw_headers.get("authorization"),
+                x_tenant_id=raw_headers.get("x-tenant-id"),
+                x_user_id=raw_headers.get("x-user-id"),
+                x_user_role=raw_headers.get("x-user-role"),
+                x_request_id=raw_headers.get("x-request-id"),
+            )
+        except HTTPException as exc:
+            response = JSONResponse(
+                status_code=exc.status_code,
+                content={"error": {"type": "unauthorized", "message": str(exc.detail)}},
+            )
+            await response(scope, receive, send)
+            return
+
+        tokens = bind_auth_context(ctx.tenant_id, ctx.user_id, ctx.role)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            reset_auth_context(tokens)
 
 
 def create_app() -> FastAPI:
@@ -61,7 +92,8 @@ def create_app() -> FastAPI:
             stateless_http=True,
             json_response=True,
             transport_security=TransportSecuritySettings(
-                enable_dns_rebinding_protection=False,
+                enable_dns_rebinding_protection=True,
+                allowed_hosts=settings.mcp_allowed_hosts,
             ),
         )
         mcp_proxy.app = mcp_http_app
@@ -114,35 +146,14 @@ def create_app() -> FastAPI:
             },
         )
 
-    def get_request_context(
-        x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
-        x_user_id: str | None = Header(default=None, alias="X-User-Id"),
-        x_user_role: str | None = Header(default=None, alias="X-User-Role"),
-        x_request_id: str | None = Header(default=None, alias="X-Request-Id"),
-    ) -> RequestContext:
-        role = (x_user_role or "agent").strip().lower()
-        if role not in {"agent", "approver"}:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invalid X-User-Role '{role}'. Must be 'agent' or 'approver'.",
-            )
-        return RequestContext(
-            tenant_id=x_tenant_id or get_settings().default_tenant_id,
-            tenant_id_explicit=x_tenant_id is not None,
-            user_id=x_user_id or f"demo-{role}",
-            role=role,  # type: ignore[arg-type]
-            request_id=x_request_id or f"req_{uuid.uuid4().hex[:12]}",
-        )
-
     def resolve_tenant_id(ctx: RequestContext, explicit_tenant_id: str | None) -> str:
-        # Enforce strict tenant consistency whenever X-Tenant-Id was explicitly supplied,
-        # including when it equals the default Org A UUID.
-        if ctx.tenant_id_explicit and explicit_tenant_id and explicit_tenant_id != ctx.tenant_id:
+        # Strict server-derived tenant_id (B2-2): caller params can never override ctx.tenant_id.
+        if explicit_tenant_id and explicit_tenant_id.strip() != ctx.tenant_id:
             raise HTTPException(
                 status_code=403,
-                detail="Tenant mismatch between X-Tenant-Id header and request parameter.",
+                detail="Tenant mismatch between authenticated principal and request parameter.",
             )
-        return explicit_tenant_id or ctx.tenant_id
+        return ctx.tenant_id
 
     @app.get("/healthz", response_model=HealthResponse)
     async def healthz() -> HealthResponse:
@@ -325,6 +336,11 @@ def create_app() -> FastAPI:
         body: TenantAgentConfigUpdateRequest,
         ctx: RequestContext = Depends(get_request_context),
     ) -> TenantAgentConfigResponse:
+        if ctx.role != "approver":
+            raise HTTPException(
+                status_code=403,
+                detail="Only approver/manager role may update tenant agent configuration.",
+            )
         resolved_tenant = resolve_tenant_id(ctx, body.tenant_id)
         normalized = normalize_tenant_config(body.config)
         saved = get_store().save_tenant_config(resolved_tenant, normalized)
@@ -340,6 +356,11 @@ def create_app() -> FastAPI:
         tenant_id: str | None = Query(default=None),
         ctx: RequestContext = Depends(get_request_context),
     ) -> TenantAgentConfigResponse:
+        if ctx.role != "approver":
+            raise HTTPException(
+                status_code=403,
+                detail="Only approver/manager role may reset tenant agent configuration.",
+            )
         resolved_tenant = resolve_tenant_id(ctx, tenant_id)
         get_store().delete_tenant_config(resolved_tenant)
         return TenantAgentConfigResponse.model_validate(

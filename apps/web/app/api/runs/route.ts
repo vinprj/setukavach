@@ -5,6 +5,7 @@ import {
   getOpsAgentBaseUrl,
   isReachabilityStatus,
   resolveRequestIdentity,
+  verifyCsrfOrigin,
 } from '@/lib/backend'
 import { createDemoRun, listDemoRuns } from '@/lib/demo-data'
 
@@ -13,7 +14,7 @@ export const dynamic = 'force-dynamic'
 export async function GET(req: NextRequest) {
   const identity = resolveRequestIdentity(req)
   const opsUrl = getOpsAgentBaseUrl()
-  const tenantId = req.nextUrl.searchParams.get('tenant_id')?.trim() || identity.tenantId
+  const tenantId = identity.tenantId
 
   if (opsUrl) {
     try {
@@ -42,10 +43,13 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!verifyCsrfOrigin(req)) {
+    return NextResponse.json({ error: { message: 'CSRF origin mismatch.' } }, { status: 403 })
+  }
   const identity = resolveRequestIdentity(req)
   const body = await req.json().catch(() => ({}))
   const ticketId = typeof body.ticket_id === 'string' ? body.ticket_id : ''
-  const tenantId = typeof body.tenant_id === 'string' && body.tenant_id ? body.tenant_id : identity.tenantId
+  const tenantId = identity.tenantId
   const userMessage = typeof body.user_message === 'string' ? body.user_message : undefined
 
   if (!ticketId) {

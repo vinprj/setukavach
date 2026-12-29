@@ -5,13 +5,14 @@ import {
   getOpsAgentBaseUrl,
   isReachabilityStatus,
   resolveRequestIdentity,
+  verifyCsrfOrigin,
 } from '@/lib/backend'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
   const identity = resolveRequestIdentity(req)
-  const tenantId = req.nextUrl.searchParams.get('tenant_id')?.trim() || identity.tenantId
+  const tenantId = identity.tenantId
   const opsUrl = getOpsAgentBaseUrl()
 
   if (opsUrl) {
@@ -40,10 +41,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  if (!verifyCsrfOrigin(req)) {
+    return NextResponse.json({ error: { message: 'CSRF origin mismatch.' } }, { status: 403 })
+  }
   const identity = resolveRequestIdentity(req)
   const body = await req.json().catch(() => ({}))
-  const tenantId =
-    typeof body.tenant_id === 'string' && body.tenant_id ? body.tenant_id : identity.tenantId
+  const tenantId = identity.tenantId
   const config = body.config && typeof body.config === 'object' ? body.config : {}
   const opsUrl = getOpsAgentBaseUrl()
 
@@ -80,8 +83,11 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  if (!verifyCsrfOrigin(req)) {
+    return NextResponse.json({ error: { message: 'CSRF origin mismatch.' } }, { status: 403 })
+  }
   const identity = resolveRequestIdentity(req)
-  const tenantId = req.nextUrl.searchParams.get('tenant_id')?.trim() || identity.tenantId
+  const tenantId = identity.tenantId
   const opsUrl = getOpsAgentBaseUrl()
 
   if (opsUrl) {

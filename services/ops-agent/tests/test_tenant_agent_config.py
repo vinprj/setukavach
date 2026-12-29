@@ -76,10 +76,24 @@ def test_tenant_config_api_isolation_and_reset(monkeypatch):
         )
         assert r_mismatch.status_code == 403
 
-        # Reset Acme back to env defaults
+        # B2-7: agent role may NOT update or reset tenant agent configuration
+        r_agent_put = client.put(
+            "/v1/agents/config",
+            headers={"X-Tenant-Id": DEFAULT_ORG_A_ID, "X-User-Role": "agent"},
+            json={"tenant_id": DEFAULT_ORG_A_ID, "config": {"auto_resolve_limit_inr": 9999}},
+        )
+        assert r_agent_put.status_code == 403
+
+        r_agent_del = client.delete(
+            f"/v1/agents/config?tenant_id={DEFAULT_ORG_A_ID}",
+            headers={"X-Tenant-Id": DEFAULT_ORG_A_ID, "X-User-Role": "agent"},
+        )
+        assert r_agent_del.status_code == 403
+
+        # Reset Acme back to env defaults (approver only)
         r_del = client.delete(
             f"/v1/agents/config?tenant_id={DEFAULT_ORG_A_ID}",
-            headers={"X-Tenant-Id": DEFAULT_ORG_A_ID},
+            headers={"X-Tenant-Id": DEFAULT_ORG_A_ID, "X-User-Role": "approver"},
         )
         assert r_del.status_code == 200
         assert r_del.json()["has_override"] is False

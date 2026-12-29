@@ -1,0 +1,25 @@
+# Production fail-closed override (B2-8).
+# Usage: docker compose -f docker-compose.yml -f docker-compose.vps.yml -f docker-compose.prod.yml up -d --build
+#
+# Refuses to start if critical cryptographic secrets or Supabase Auth settings are unset.
+
+services:
+  dpdp-gateway:
+    environment:
+      DPDP_ENV: prod
+      AUTH_MODE: supabase
+      SUPABASE_URL: ${SUPABASE_URL:?SUPABASE_URL is required in prod}
+      VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:?VAULT_MASTER_KEY is required in prod}
+      INTERNAL_VAULT_SECRET: ${INTERNAL_VAULT_SECRET:?INTERNAL_VAULT_SECRET is required in prod}
+      AUDIT_STORE_REDACTED_PROMPTS: "false"
+      ALLOW_CUSTOM_LLM_ENDPOINTS: ${ALLOW_CUSTOM_LLM_ENDPOINTS:-false}
+
+  ops-agent:
+    environment:
+      OPS_AGENT_ENV: prod
+      AUTH_MODE: supabase
+      SUPABASE_URL: ${SUPABASE_URL:?SUPABASE_URL is required in prod}
+      SUPABASE_DB_URL: ${SUPABASE_DB_URL:?SUPABASE_DB_URL is required in prod}
+      INTERNAL_VAULT_SECRET: ${INTERNAL_VAULT_SECRET:?INTERNAL_VAULT_SECRET is required in prod}
+      POLICY_TOKEN_SECRET: ${POLICY_TOKEN_SECRET:?POLICY_TOKEN_SECRET is required in prod}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?ALLOWED_ORIGINS must be explicitly set in prod}

@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic'
 export async function GET(req: NextRequest) {
   const identity = resolveRequestIdentity(req)
   const opsUrl = getOpsAgentBaseUrl()
-  const tenantId = req.nextUrl.searchParams.get('tenant_id')?.trim() || identity.tenantId
+  const tenantId = identity.tenantId
 
   if (opsUrl) {
     try {
