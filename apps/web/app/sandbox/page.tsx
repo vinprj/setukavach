@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   AlertTriangle,
+  Compass,
   Cpu,
   FileText,
   Loader2,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react'
 import { AgentLoadingCard } from '@/components/AgentLoadingCard'
 import { useDemo } from '@/components/DemoContext'
+import { DemoTour } from '@/components/DemoTour'
 import { MarkdownView } from '@/components/MarkdownView'
 import { M3Button, M3Chip, M3LinearProgress, M3Switch } from '@/components/m3/ExpressiveControls'
 import { PageIntro } from '@/components/PageIntro'
@@ -25,6 +27,7 @@ import { TechnicalDetails } from '@/components/TechnicalDetails'
 import { apiFetch } from '@/lib/client-api'
 import { SANDBOX_SAMPLES } from '@/lib/demo-data'
 import { getActiveConnectionPayload, type LlmConnection } from '@/lib/llm-connections'
+import { SANDBOX_TOUR_STEPS, SANDBOX_TOUR_STORAGE_KEY } from '@/lib/tour-steps'
 import type { DetectedEntity, InjectionResult } from '@/lib/types'
 
 const SYNTHETIC_SAMPLE_FILES = [
@@ -65,6 +68,7 @@ export default function SandboxPage() {
     source?: string
   } | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [tourOpen, setTourOpen] = useState(false)
   const [activeConnection, setActiveConnection] = useState<LlmConnection | null>(null)
   const [activityTick, setActivityTick] = useState(0)
   const responseRef = useRef<HTMLDivElement>(null)
@@ -220,18 +224,29 @@ export default function SandboxPage() {
         title="Privacy Sandbox"
         description="Paste a synthetic customer message or load a sample file to see which structured Indian IDs get replaced and whether an injection pattern is found before reaching an AI."
         action={
-          <Link
-            href="/audit"
-            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--md-surface-container-low)]"
-          >
-            <FileText className="h-3.5 w-3.5 text-[var(--accent)]" />
-            Activity Log
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="start-sandbox-tour-btn"
+              onClick={() => setTourOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-2 text-xs font-semibold text-[var(--accent-ink)] transition-opacity hover:opacity-90"
+            >
+              <Compass className="h-3.5 w-3.5" />
+              Take tour
+            </button>
+            <Link
+              href="/audit"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--md-surface-container-low)]"
+            >
+              <FileText className="h-3.5 w-3.5 text-[var(--accent)]" />
+              Activity Log
+            </Link>
+          </div>
         }
       />
 
       {/* M3 Expressive Filter Chips (no decorative dots) */}
-      <div className="space-y-2">
+      <div data-tour="sandbox-samples" className="space-y-2">
         <div className="text-xs font-medium text-[var(--text-secondary)]">
           Try an example
         </div>
@@ -270,7 +285,7 @@ export default function SandboxPage() {
 
       {/* Primary Input Card */}
       <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
-        <div className="space-y-2">
+        <div data-tour="sandbox-input" className="space-y-2">
           <label htmlFor="sandbox-input" className="text-xs font-semibold text-[var(--text-primary)]">
             Customer message (English or Hinglish — synthetic data only)
           </label>
@@ -285,7 +300,7 @@ export default function SandboxPage() {
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div data-tour="sandbox-actions" className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <M3Button
               type="button"
@@ -343,12 +358,12 @@ export default function SandboxPage() {
           </div>
         </div>
 
-        <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+        <p data-tour="sandbox-coverage" className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
           Public demo: real file uploads are disabled — use the synthetic sample files above instead of personal IDs or receipts.{' '}
           <strong className="font-medium text-[var(--text-primary)]">What we don&apos;t detect yet:</strong> free-form names (e.g. &ldquo;Priya Sharma&rdquo;), postal addresses (e.g. &ldquo;flat 402, Andheri West&rdquo;), and email addresses.
         </p>
 
-        <div className="rounded-2xl bg-[var(--md-surface-container-low)] px-4">
+        <div data-tour="sandbox-rehydrate" className="rounded-2xl bg-[var(--md-surface-container-low)] px-4">
           <M3Switch
             id="rehydrate-toggle"
             checked={rehydrate}
@@ -509,6 +524,14 @@ export default function SandboxPage() {
 
       {/* Inline Recent Activity Log */}
       <RecentActivityPanel refreshKey={activityTick} />
+
+      <DemoTour
+        steps={SANDBOX_TOUR_STEPS}
+        storageKey={SANDBOX_TOUR_STORAGE_KEY}
+        open={tourOpen}
+        onOpenChange={setTourOpen}
+        autoStart
+      />
     </div>
   )
 }

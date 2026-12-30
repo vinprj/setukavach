@@ -8,6 +8,7 @@ import {
   BookOpen,
   CheckCircle2,
   Columns3,
+  Compass,
   FileText,
   FlaskConical,
   Home,
@@ -29,9 +30,11 @@ import { getHealthSummary } from '@/lib/plain-language'
 import { BackButton } from './BackButton'
 import { useDemo } from './DemoContext'
 import { DemoSwitcher } from './DemoSwitcher'
+import { DemoTour } from './DemoTour'
 import { NavigationHistoryProvider } from './NavigationHistoryProvider'
 import { HealthIcon, StatusBadge } from './StatusBadge'
 import { ThemeControlGroup } from './ThemeControlGroup'
+import { CONSOLE_TOUR_STEPS, CONSOLE_TOUR_STORAGE_KEY } from '@/lib/tour-steps'
 
 const SIDEBAR_STORAGE_KEY = 'setukavach_sidebar_collapsed'
 
@@ -77,6 +80,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { profile, health, refreshHealth } = useDemo()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
+  const [tourOpen, setTourOpen] = useState(false)
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search)
+      if (params.get('tour') === '1') {
+        setTourOpen(true)
+        params.delete('tour')
+        const qs = params.toString()
+        const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`
+        window.history.replaceState({}, '', cleanUrl)
+      }
+    } catch {
+      // Ignore URL errors
+    }
+  }, [pathname])
 
   const handleSignOut = async () => {
     try {
@@ -125,6 +144,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Desktop M3 Expressive Navigation Drawer / Rail */}
       <aside
+        data-tour="sidebar"
         className={`hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:shrink-0 lg:flex-col lg:overflow-y-auto bg-[var(--md-surface-container-low)] border-r border-[var(--border-subtle)] transition-[width] duration-250 ease-[var(--ease-expressive)] ${
           collapsed ? 'lg:w-[88px]' : 'lg:w-[236px]'
         }`}
@@ -347,12 +367,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             )}
 
-            <DemoSwitcher />
+            <div data-tour="demo-switcher">
+              <DemoSwitcher />
+            </div>
 
             <ThemeControlGroup />
 
+            {pathname !== '/sandbox' && (
+              <button
+                type="button"
+                data-testid="start-console-tour-btn"
+                onClick={() => setTourOpen(true)}
+                className="m3-pressable inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--text-primary)]"
+                title="Take interactive demo tour"
+                aria-label="Take interactive demo tour"
+              >
+                <Compass className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span className="hidden sm:inline">Tour</span>
+              </button>
+            )}
+
             <button
               type="button"
+              data-tour="exit-btn"
               onClick={handleSignOut}
               className="m3-pressable inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--md-surface-container-low)] hover:text-[var(--text-primary)]"
               title="Sign out / exit demo"
@@ -364,11 +401,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1160px] flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+        <main data-tour="main-content" className="mx-auto w-full max-w-[1160px] flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
           {children}
         </main>
       </div>
     </div>
+    <DemoTour
+      steps={CONSOLE_TOUR_STEPS}
+      storageKey={CONSOLE_TOUR_STORAGE_KEY}
+      open={tourOpen}
+      onOpenChange={setTourOpen}
+    />
     </NavigationHistoryProvider>
   )
 }

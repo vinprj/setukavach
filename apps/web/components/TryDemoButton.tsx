@@ -29,7 +29,8 @@ export function TryDemoButton({
         setLoading(false)
         return
       }
-      router.push(next)
+      const sep = next.includes('?') ? '&' : '?'
+      router.push(`${next}${sep}tour=1`)
       router.refresh()
     } catch {
       setError('Network error starting demo session.')
